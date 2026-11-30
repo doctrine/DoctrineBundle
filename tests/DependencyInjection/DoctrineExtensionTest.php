@@ -53,6 +53,7 @@ use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBag;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\ExpressionLanguage\CompiledExpressionLanguage;
+use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransportFactory;
 use Symfony\Component\Messenger\MessageBusInterface;
 
@@ -344,8 +345,7 @@ class DoctrineExtensionTest extends TestCase
 
     private static function supportsAutoDiscovery(): bool
     {
-        /** @phpstan-ignore function.alreadyNarrowedType */
-        return method_exists(ContainerBuilder::class, 'findTaggedResourceIds')
+        return Kernel::VERSION_ID >= 80200
             && (new ReflectionParameter([AttributeDriver::class, '__construct'], 'paths'))->getType() instanceof ReflectionUnionType;
     }
 

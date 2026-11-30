@@ -78,6 +78,7 @@ use Symfony\Component\ExpressionLanguage\CompiledExpressionLanguage;
 use Symfony\Component\ExpressionLanguage\ExpressionLanguage;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\FormTypeGuesserInterface;
+use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\Messenger\Bridge\Doctrine\EventListener\PostgreSqlNotifyOnIdleListener;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransportFactory;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -1222,9 +1223,8 @@ final class DoctrineExtension extends Extension
 
     private static function missingEntityAutoDiscoveryRequirement(): string|null
     {
-        /** @phpstan-ignore function.alreadyNarrowedType */
-        if (! method_exists(ContainerBuilder::class, 'findTaggedResourceIds')) {
-            return 'symfony/dependency-injection 8.2 (ContainerBuilder::findTaggedResourceIds())';
+        if (Kernel::VERSION_ID < 80200) {
+            return 'symfony/framework-bundle 8.2 (tagging entity classes with "doctrine.orm.entity")';
         }
 
         if (! (new ReflectionParameter([AttributeDriver::class, '__construct'], 'paths'))->getType() instanceof ReflectionUnionType) {
