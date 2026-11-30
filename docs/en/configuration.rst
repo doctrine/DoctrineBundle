@@ -936,12 +936,11 @@ tagged with ``doctrine.orm.entity`` while ``src/`` is scanned, removing the
 need for an explicit ``mappings`` block. Explicit mappings keep priority — the
 discovered classes only feed the metadata driver chain's default driver.
 
-Discovery relies on ``ContainerBuilder::findTaggedResourceIds()`` (Symfony
-8.2) and on the ORM's ``AttributeDriver`` accepting a ``ClassLocator`` (doctrine/orm
-3.6). When the option is not set, discovery is enabled automatically for entity
-managers that configure neither ``mappings`` nor ``auto_mapping``, provided both
-requirements are met. Set it to ``false`` to opt out, or to ``true`` to require
-it: a ``LogicException`` naming the missing requirement is then thrown.
+Discovery requires Symfony 8.2 and doctrine/orm 3.6. When the option is not
+set, discovery is enabled automatically for entity managers that configure
+neither ``mappings`` nor ``auto_mapping``, provided both requirements are met.
+Set it to ``false`` to opt out, or to ``true`` to require it: an exception
+naming the missing requirement is then thrown.
 
 .. warning::
 
