@@ -17,13 +17,16 @@ final class EntityAutoDiscoveryPass implements CompilerPassInterface
 
     public function process(ContainerBuilder $container): void
     {
-        $locatorIds = array_keys($container->findTaggedServiceIds(self::TAG));
+        // findTaggedResourceIds() was added in symfony/dependency-injection 7.3.
         /** @phpstan-ignore function.alreadyNarrowedType */
-        if ($locatorIds === [] || ! method_exists($container, 'findTaggedResourceIds')) {
+        if (! method_exists($container, 'findTaggedResourceIds')) {
             return;
         }
 
         $classes = [];
+        // The second argument is ignored before Symfony 8.0. The tag is always
+        // consumed, even without locator, so that UnusedTagsPass does not report
+        // it when the auto-discovery option is not enabled.
         foreach ($container->findTaggedResourceIds('doctrine.orm.entity', false) as $id => $tags) {
             $class = $container->getDefinition($id)->getClass();
             assert($class !== null);
@@ -31,7 +34,7 @@ final class EntityAutoDiscoveryPass implements CompilerPassInterface
             $classes[$class] = true;
         }
 
-        foreach ($locatorIds as $locatorId) {
+        foreach (array_keys($container->findTaggedServiceIds(self::TAG)) as $locatorId) {
             $container->getDefinition($locatorId)->replaceArgument(0, array_keys($classes));
         }
     }

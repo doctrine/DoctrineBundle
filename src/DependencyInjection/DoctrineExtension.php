@@ -67,6 +67,7 @@ use Symfony\Component\Config\FileLocator;
 use Symfony\Component\Console\ArgumentResolver\ValueResolver\ValueResolverInterface;
 use Symfony\Component\DependencyInjection\Alias;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
+use Symfony\Component\DependencyInjection\Attribute\AutoconfigureResourceTag;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
@@ -92,8 +93,10 @@ use function array_replace;
 use function array_values;
 use function assert;
 use function class_exists;
+use function count;
 use function dirname;
 use function glob;
+use function implode;
 use function in_array;
 use function interface_exists;
 use function is_a;
@@ -442,6 +445,38 @@ final class DoctrineExtension extends Extension
         }
 
         return $autoMappedManager;
+    }
+
+    /**
+     * Every entity manager with auto-discovery enabled receives the same class
+     * list, so only one of them can rely on it.
+     *
+     * @param array<string, array<string, mixed>> $managerConfigs
+     *
+     * @throws LogicException
+     */
+    private function validateEntityAutoDiscovery(array $managerConfigs, string $defaultEntityManager): void
+    {
+        if (self::missingEntityAutoDiscoveryRequirement() !== null) {
+            // The requirement error is reported when the option is enabled.
+            return;
+        }
+
+        $discoveringManagers = [];
+        foreach ($managerConfigs as $name => $manager) {
+            $enabled = $manager['auto_discover_entities']
+                ?? ($name === $defaultEntityManager && $manager['mappings'] === [] && ! $manager['auto_mapping']);
+
+            if (! $enabled) {
+                continue;
+            }
+
+            $discoveringManagers[] = $name;
+        }
+
+        if (count($discoveringManagers) > 1) {
+            throw new LogicException(sprintf('You cannot enable "auto_discover_entities" on more than one manager at the same time (found in "%s").', implode('", "', $discoveringManagers)));
+        }
     }
 
     private string $defaultConnection;
@@ -881,11 +916,13 @@ final class DoctrineExtension extends Extension
         $bundles                   = $container->getParameter('kernel.bundles');
         $config['entity_managers'] = $this->fixManagersAutoMappings($config['entity_managers'], $bundles);
 
+        $this->validateEntityAutoDiscovery($config['entity_managers'], (string) $config['default_entity_manager']);
+
         $metadataDrivers = [];
 
         foreach ($config['entity_managers'] as $name => $entityManager) {
             $entityManager['name'] = $name;
-            $this->loadOrmEntityManager($entityManager, $container);
+            $this->loadOrmEntityManager($entityManager, $container, (string) $config['default_entity_manager']);
 
             // A custom metadata factory might not use the metadata driver to decide which classes are transient
             if (in_array($entityManager['class_metadata_factory_name'], [ORMClassMetadataFactory::class, ClassMetadataFactory::class], true)) {
@@ -956,14 +993,28 @@ final class DoctrineExtension extends Extension
             ]);
         });
 
+        $canDiscoverEntities = self::missingEntityAutoDiscoveryRequirement() === null;
+
         $container->registerAttributeForAutoconfiguration(Embeddable::class, static function (ChildDefinition $definition): void {
             $definition->setAbstract(true)->addTag('container.excluded', ['source' => sprintf('with #[%s] attribute', Embeddable::class)]);
         });
-        $container->registerAttributeForAutoconfiguration(Entity::class, static function (ChildDefinition $definition): void {
+        $container->registerAttributeForAutoconfiguration(Entity::class, static function (ChildDefinition $definition) use ($canDiscoverEntities): void {
             $definition->setAbstract(true)->addTag('container.excluded', ['source' => sprintf('with #[%s] attribute', Entity::class)]);
+
+            if (! $canDiscoverEntities) {
+                return;
+            }
+
+            $definition->addTag('doctrine.orm.entity');
         });
-        $container->registerAttributeForAutoconfiguration(MappedSuperclass::class, static function (ChildDefinition $definition): void {
+        $container->registerAttributeForAutoconfiguration(MappedSuperclass::class, static function (ChildDefinition $definition) use ($canDiscoverEntities): void {
             $definition->setAbstract(true)->addTag('container.excluded', ['source' => sprintf('with #[%s] attribute', MappedSuperclass::class)]);
+
+            if (! $canDiscoverEntities) {
+                return;
+            }
+
+            $definition->addTag('doctrine.orm.entity');
         });
 
         /** @see DoctrineBundle::boot() */
@@ -976,15 +1027,16 @@ final class DoctrineExtension extends Extension
     /**
      * Loads a configured ORM entity manager.
      *
-     * @param array<string, mixed> $entityManager A configured ORM entity manager.
-     * @param ContainerBuilder     $container     A ContainerBuilder instance
+     * @param array<string, mixed> $entityManager        A configured ORM entity manager.
+     * @param ContainerBuilder     $container            A ContainerBuilder instance
+     * @param string               $defaultEntityManager The default entity manager name
      */
-    private function loadOrmEntityManager(array $entityManager, ContainerBuilder $container): void
+    private function loadOrmEntityManager(array $entityManager, ContainerBuilder $container, string $defaultEntityManager): void
     {
         $ormConfigDef = $container->setDefinition(sprintf('doctrine.orm.%s_configuration', $entityManager['name']), new ChildDefinition('doctrine.orm.configuration'));
         $ormConfigDef->addTag(IdGeneratorPass::CONFIGURATION_TAG);
 
-        $this->loadOrmEntityManagerMappingInformation($entityManager, $ormConfigDef, $container);
+        $this->loadOrmEntityManagerMappingInformation($entityManager, $ormConfigDef, $container, $defaultEntityManager);
         $this->loadOrmCacheDrivers($entityManager, $container);
 
         if (isset($entityManager['entity_listener_resolver']) && $entityManager['entity_listener_resolver']) {
@@ -1165,7 +1217,7 @@ final class DoctrineExtension extends Extension
      * In the case of bundles everything is really optional (which leads to autodetection for this bundle) but
      * in the mappings key everything except alias is a required argument.
      */
-    private function loadOrmEntityManagerMappingInformation(array $entityManager, Definition $ormConfigDef, ContainerBuilder $container): void
+    private function loadOrmEntityManagerMappingInformation(array $entityManager, Definition $ormConfigDef, ContainerBuilder $container, string $defaultEntityManager): void
     {
         // reset state of drivers and alias map. They are only used by this methods and children.
         $this->drivers  = [];
@@ -1175,7 +1227,10 @@ final class DoctrineExtension extends Extension
         $this->registerMappingDrivers($entityManager, $container);
 
         $autoDiscoverEntities = $entityManager['auto_discover_entities']
-            ?? ($entityManager['mappings'] === [] && ! $entityManager['auto_mapping'] && self::missingEntityAutoDiscoveryRequirement() === null);
+            ?? ($entityManager['name'] === $defaultEntityManager
+                && $entityManager['mappings'] === []
+                && ! $entityManager['auto_mapping']
+                && self::missingEntityAutoDiscoveryRequirement() === null);
 
         if ($autoDiscoverEntities) {
             $this->registerEntityAutoDiscoveryDriver($entityManager, $container);
@@ -1222,9 +1277,12 @@ final class DoctrineExtension extends Extension
 
     private static function missingEntityAutoDiscoveryRequirement(): string|null
     {
+        // Resource tags were added in symfony/dependency-injection 7.3, and the
+        // attributes of abstract resource classes are read since 7.4. The latter
+        // is needed to discover mapped superclasses.
         /** @phpstan-ignore function.alreadyNarrowedType */
-        if (! method_exists(ContainerBuilder::class, 'findTaggedResourceIds')) {
-            return 'symfony/dependency-injection 8.2 (ContainerBuilder::findTaggedResourceIds())';
+        if (! method_exists(ContainerBuilder::class, 'findTaggedResourceIds') || ! class_exists(AutoconfigureResourceTag::class)) {
+            return 'symfony/dependency-injection 7.4 (resource tags on abstract classes)';
         }
 
         if (! (new ReflectionParameter([AttributeDriver::class, '__construct'], 'paths'))->getType() instanceof ReflectionUnionType) {

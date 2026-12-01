@@ -290,9 +290,9 @@ Configuration Reference
                         # Automatically map the entities of all bundles
                         auto_mapping:                 false
                         # Registers all classes tagged with "doctrine.orm.entity" by the container scan,
-                        # removing the need for explicit "mappings". When not set, enabled if neither
-                        # "mappings" nor "auto_mapping" is configured and Symfony 8.2 and doctrine/orm 3.6
-                        # are available.
+                        # removing the need for explicit "mappings". When not set, enabled on the default
+                        # entity manager if it configures neither "mappings" nor "auto_mapping", provided
+                        # Symfony 7.4 and doctrine/orm 3.6 are available.
                         auto_discover_entities:       ~
                         # 0pt-in to the new mapping driver mode as of Doctrine ORM 2.14. See https://github.com/doctrine/orm/pull/6728.
                         validate_xml_mapping: false
@@ -930,18 +930,26 @@ Entity Auto-Discovery
 ~~~~~~~~~~~~~~~~~~~~~
 
 Setting ``auto_discover_entities: true`` on an entity manager (requires Symfony
-8.2) registers every entity class discovered by the service container scan:
+7.4) registers every entity class discovered by the service container scan:
 classes carrying the ``#[Entity]`` or ``#[MappedSuperclass]`` attribute are
 tagged with ``doctrine.orm.entity`` while ``src/`` is scanned, removing the
-need for an explicit ``mappings`` block. Explicit mappings keep priority — the
-discovered classes only feed the metadata driver chain's default driver.
+need for an explicit ``mappings`` block. Explicit mappings keep priority, since
+the discovered classes only feed the metadata driver chain's default driver.
 
-Discovery relies on ``ContainerBuilder::findTaggedResourceIds()`` (Symfony
-8.2) and on the ORM's ``AttributeDriver`` accepting a ``ClassLocator`` (doctrine/orm
-3.6). When the option is not set, discovery is enabled automatically for entity
-managers that configure neither ``mappings`` nor ``auto_mapping``, provided both
-requirements are met. Set it to ``false`` to opt out, or to ``true`` to require
-it: a ``LogicException`` naming the missing requirement is then thrown.
+Discovery relies on resource tags read from the container scan (Symfony 7.4)
+and on the ORM's ``AttributeDriver`` accepting a ``ClassLocator`` (doctrine/orm
+3.6). When the option is not set, discovery is enabled automatically on the
+default entity manager if it configures neither ``mappings`` nor ``auto_mapping``,
+provided both requirements are met. Set it to ``false`` to opt out, or to
+``true`` to require it: a ``LogicException`` naming the missing requirement is
+then thrown.
+
+.. note::
+
+    The option can only be enabled on one entity manager. It is enabled
+    automatically on the default entity manager, so enabling it on a second
+    manager throws a ``LogicException``. Set it to ``false`` on the default
+    manager to use another one.
 
 .. warning::
 

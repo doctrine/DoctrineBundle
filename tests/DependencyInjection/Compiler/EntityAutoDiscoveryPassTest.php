@@ -17,7 +17,7 @@ class EntityAutoDiscoveryPassTest extends TestCase
     {
         /** @phpstan-ignore function.alreadyNarrowedType */
         if (! method_exists(ContainerBuilder::class, 'findTaggedResourceIds')) {
-            self::markTestSkipped('symfony/dependency-injection 8.2 is required.');
+            self::markTestSkipped('symfony/dependency-injection 7.3 is required.');
         }
 
         $container = new ContainerBuilder();
@@ -49,7 +49,7 @@ class EntityAutoDiscoveryPassTest extends TestCase
     {
         /** @phpstan-ignore function.alreadyNarrowedType */
         if (! method_exists(ContainerBuilder::class, 'findTaggedResourceIds')) {
-            self::markTestSkipped('symfony/dependency-injection 8.2 is required.');
+            self::markTestSkipped('symfony/dependency-injection 7.3 is required.');
         }
 
         $container = new ContainerBuilder();
@@ -84,5 +84,24 @@ class EntityAutoDiscoveryPassTest extends TestCase
         (new EntityAutoDiscoveryPass())->process($container);
 
         self::assertTrue($container->hasDefinition('App\Entity\Book'));
+    }
+
+    public function testConsumesTheEntityTagWithoutAutoDiscoverLocators(): void
+    {
+        /** @phpstan-ignore function.alreadyNarrowedType */
+        if (! method_exists(ContainerBuilder::class, 'findTaggedResourceIds')) {
+            self::markTestSkipped('symfony/dependency-injection 7.3 is required.');
+        }
+
+        $container = new ContainerBuilder();
+
+        $stub = new Definition('App\Entity\Book');
+        $stub->addTag('container.excluded');
+        $stub->addTag('doctrine.orm.entity');
+        $container->setDefinition('App\Entity\Book', $stub);
+
+        (new EntityAutoDiscoveryPass())->process($container);
+
+        self::assertNotContains('doctrine.orm.entity', $container->findUnusedTags());
     }
 }

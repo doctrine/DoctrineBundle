@@ -46,6 +46,7 @@ use Symfony\Bridge\Doctrine\Middleware\IdleConnection\Driver;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Adapter\PhpArrayAdapter;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\DependencyInjection\Attribute\AutoconfigureResourceTag;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\Compiler\ResolveChildDefinitionsPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -342,10 +343,119 @@ class DoctrineExtensionTest extends TestCase
         self::assertFalse($container->hasDefinition('doctrine.orm.default_auto_discover_class_locator'));
     }
 
+    public function testAutoDiscoverEntitiesIsEnabledImplicitlyOnTheDefaultEntityManager(): void
+    {
+        if (! interface_exists(EntityManagerInterface::class)) {
+            self::markTestSkipped('This test requires ORM');
+        }
+
+        if (! self::supportsAutoDiscovery()) {
+            self::markTestSkipped('Auto-discovery requires Symfony 7.4 and doctrine/orm 3.6.');
+        }
+
+        $container = self::getContainer();
+        (new DoctrineExtension())->load([
+            [
+                'dbal' => ['default_connection' => 'cn1', 'connections' => ['cn1' => [], 'cn2' => []]],
+                'orm' => [
+                    'entity_managers' => [
+                        'em1' => [],
+                        'em2' => ['connection' => 'cn2'],
+                    ],
+                ],
+            ],
+        ], $container);
+
+        self::assertTrue($container->hasDefinition('doctrine.orm.em1_auto_discover_class_locator'));
+        self::assertFalse($container->hasDefinition('doctrine.orm.em2_auto_discover_class_locator'));
+    }
+
+    public function testAutoDiscoverEntitiesCannotBeEnabledExplicitlyOnASecondEntityManager(): void
+    {
+        if (! interface_exists(EntityManagerInterface::class)) {
+            self::markTestSkipped('This test requires ORM');
+        }
+
+        if (! self::supportsAutoDiscovery()) {
+            self::markTestSkipped('Auto-discovery requires Symfony 7.4 and doctrine/orm 3.6.');
+        }
+
+        $container = self::getContainer();
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('You cannot enable "auto_discover_entities" on more than one manager at the same time (found in "em1", "em2")');
+
+        (new DoctrineExtension())->load([
+            [
+                'dbal' => ['default_connection' => 'cn1', 'connections' => ['cn1' => [], 'cn2' => []]],
+                'orm' => [
+                    'entity_managers' => [
+                        'em1' => [],
+                        'em2' => ['connection' => 'cn2', 'auto_discover_entities' => true],
+                    ],
+                ],
+            ],
+        ], $container);
+    }
+
+    public function testAutoDiscoverEntitiesCanBeEnabledOnAnotherEntityManagerWhenDisabledOnTheDefault(): void
+    {
+        if (! interface_exists(EntityManagerInterface::class)) {
+            self::markTestSkipped('This test requires ORM');
+        }
+
+        if (! self::supportsAutoDiscovery()) {
+            self::markTestSkipped('Auto-discovery requires Symfony 7.4 and doctrine/orm 3.6.');
+        }
+
+        $container = self::getContainer();
+        (new DoctrineExtension())->load([
+            [
+                'dbal' => ['default_connection' => 'cn1', 'connections' => ['cn1' => [], 'cn2' => []]],
+                'orm' => [
+                    'entity_managers' => [
+                        'em1' => ['auto_discover_entities' => false],
+                        'em2' => ['connection' => 'cn2', 'auto_discover_entities' => true],
+                    ],
+                ],
+            ],
+        ], $container);
+
+        self::assertFalse($container->hasDefinition('doctrine.orm.em1_auto_discover_class_locator'));
+        self::assertTrue($container->hasDefinition('doctrine.orm.em2_auto_discover_class_locator'));
+    }
+
+    #[TestWith([Entity::class])]
+    #[TestWith([MappedSuperclass::class])]
+    public function testEntityAttributesAddTheAutoDiscoveryTag(string $attributeClass): void
+    {
+        if (! interface_exists(EntityManagerInterface::class)) {
+            self::markTestSkipped('This test requires ORM');
+        }
+
+        if (! self::supportsAutoDiscovery()) {
+            self::markTestSkipped('Auto-discovery requires Symfony 7.4 and doctrine/orm 3.6.');
+        }
+
+        $container = self::getContainer();
+        (new DoctrineExtension())->load([['dbal' => [], 'orm' => []]], $container);
+
+        $configurators = $container->getAttributeAutoconfigurators()[$attributeClass] ?? [];
+        self::assertNotEmpty($configurators);
+
+        $definition = new ChildDefinition('');
+        foreach ($configurators as $configurator) {
+            $configurator($definition);
+        }
+
+        self::assertSame([[]], $definition->getTag('doctrine.orm.entity'));
+    }
+
     private static function supportsAutoDiscovery(): bool
     {
         /** @phpstan-ignore function.alreadyNarrowedType */
         return method_exists(ContainerBuilder::class, 'findTaggedResourceIds')
+            && class_exists(AutoconfigureResourceTag::class)
             && (new ReflectionParameter([AttributeDriver::class, '__construct'], 'paths'))->getType() instanceof ReflectionUnionType;
     }
 
