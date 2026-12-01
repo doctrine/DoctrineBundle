@@ -34,7 +34,7 @@ final class EntityAutoDiscoveryPass implements CompilerPassInterface
             $classes[$class] = true;
         }
 
-        foreach (array_keys($container->findTaggedServiceIds(self::TAG)) as $locatorId) {
+        foreach ($container->findTaggedServiceIds(self::TAG) as $locatorId => $tags) {
             $container->getDefinition($locatorId)->replaceArgument(0, array_keys($classes));
         }
     }
