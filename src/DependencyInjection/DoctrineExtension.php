@@ -17,6 +17,7 @@ use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\RegisterDbalType
 use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\ServiceRepositoryCompilerPass;
 use Doctrine\Bundle\DoctrineBundle\Mapping\ClassMetadataFactory;
 use Doctrine\Bundle\DoctrineBundle\Mapping\ContainerEntityListenerResolver;
+use Doctrine\Bundle\DoctrineBundle\Mapping\Driver\DiscoveryAttributeDriver;
 use Doctrine\Bundle\DoctrineBundle\PropertyInfo\DoctrineExtractor;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepositoryInterface;
 use Doctrine\DBAL\Connection;
@@ -67,6 +68,7 @@ use Symfony\Component\Config\FileLocator;
 use Symfony\Component\Console\ArgumentResolver\ValueResolver\ValueResolverInterface;
 use Symfony\Component\DependencyInjection\Alias;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
+use Symfony\Component\DependencyInjection\Attribute\AutoconfigureResourceTag;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
@@ -92,6 +94,7 @@ use function array_replace;
 use function array_values;
 use function assert;
 use function class_exists;
+use function count;
 use function dirname;
 use function glob;
 use function in_array;
@@ -103,6 +106,8 @@ use function method_exists;
 use function realpath;
 use function reset;
 use function sprintf;
+use function str_contains;
+use function str_ends_with;
 use function str_replace;
 
 use const GLOB_NOSORT;
@@ -879,11 +884,19 @@ final class DoctrineExtension extends Extension
         $bundles                   = $container->getParameter('kernel.bundles');
         $config['entity_managers'] = $this->fixManagersAutoMappings($config['entity_managers'], $bundles);
 
+        $singleEntityManager = count($config['entity_managers']) === 1;
+
         $metadataDrivers = [];
 
         foreach ($config['entity_managers'] as $name => $entityManager) {
-            $entityManager['name'] = $name;
+            $entityManager['name']                           = $name;
+            [$discoveryPrefixes, $entityManager['mappings']] = $this->separateDiscoveryMappings($name, $entityManager['mappings']);
+
             $this->loadOrmEntityManager($entityManager, $container);
+
+            if ($this->isEntityAutoDiscoveryEnabled($entityManager, $name, $discoveryPrefixes, $singleEntityManager)) {
+                $this->registerEntityAutoDiscoveryDriver($entityManager, $container, $discoveryPrefixes);
+            }
 
             // A custom metadata factory might not use the metadata driver to decide which classes are transient
             if (in_array($entityManager['class_metadata_factory_name'], [ORMClassMetadataFactory::class, ClassMetadataFactory::class], true)) {
@@ -954,14 +967,28 @@ final class DoctrineExtension extends Extension
             ]);
         });
 
+        $canDiscoverEntities = self::missingEntityAutoDiscoveryRequirement() === null;
+
         $container->registerAttributeForAutoconfiguration(Embeddable::class, static function (ChildDefinition $definition): void {
             $definition->setAbstract(true)->addTag('container.excluded', ['source' => sprintf('with #[%s] attribute', Embeddable::class)]);
         });
-        $container->registerAttributeForAutoconfiguration(Entity::class, static function (ChildDefinition $definition): void {
+        $container->registerAttributeForAutoconfiguration(Entity::class, static function (ChildDefinition $definition) use ($canDiscoverEntities): void {
             $definition->setAbstract(true)->addTag('container.excluded', ['source' => sprintf('with #[%s] attribute', Entity::class)]);
+
+            if (! $canDiscoverEntities) {
+                return;
+            }
+
+            $definition->addTag('doctrine.orm.entity');
         });
-        $container->registerAttributeForAutoconfiguration(MappedSuperclass::class, static function (ChildDefinition $definition): void {
+        $container->registerAttributeForAutoconfiguration(MappedSuperclass::class, static function (ChildDefinition $definition) use ($canDiscoverEntities): void {
             $definition->setAbstract(true)->addTag('container.excluded', ['source' => sprintf('with #[%s] attribute', MappedSuperclass::class)]);
+
+            if (! $canDiscoverEntities) {
+                return;
+            }
+
+            $definition->addTag('doctrine.orm.entity');
         });
 
         /** @see DoctrineBundle::boot() */
@@ -1172,13 +1199,6 @@ final class DoctrineExtension extends Extension
         $this->loadMappingInformation($entityManager, $container);
         $this->registerMappingDrivers($entityManager, $container);
 
-        $autoDiscoverEntities = $entityManager['auto_discover_entities']
-            ?? ($entityManager['mappings'] === [] && ! $entityManager['auto_mapping'] && self::missingEntityAutoDiscoveryRequirement() === null);
-
-        if ($autoDiscoverEntities) {
-            $this->registerEntityAutoDiscoveryDriver($entityManager, $container);
-        }
-
         $container->getDefinition($this->getObjectManagerElementName($entityManager['name'] . '_metadata_driver'));
         /** @psalm-suppress NoValue $this->drivers is set by $this->loadMappingInformation() call  */
         foreach (array_keys($this->drivers) as $driverType) {
@@ -1198,8 +1218,11 @@ final class DoctrineExtension extends Extension
         $ormConfigDef->addMethodCall('setEntityNamespaces', [$this->aliasMap]);
     }
 
-    /** @param array<string, mixed> $entityManager A configured ORM entity manager */
-    private function registerEntityAutoDiscoveryDriver(array $entityManager, ContainerBuilder $container): void
+    /**
+     * @param array<string, mixed> $entityManager     A configured ORM entity manager
+     * @param list<string>         $discoveryPrefixes The prefixes declared by the discovery mappings
+     */
+    private function registerEntityAutoDiscoveryDriver(array $entityManager, ContainerBuilder $container, array $discoveryPrefixes): void
     {
         $missingRequirement = self::missingEntityAutoDiscoveryRequirement();
         if ($missingRequirement !== null) {
@@ -1208,21 +1231,97 @@ final class DoctrineExtension extends Extension
 
         $locatorId  = $this->getObjectManagerElementName($entityManager['name'] . '_auto_discover_class_locator');
         $locatorDef = new Definition(ClassNames::class, [[]]);
-        $locatorDef->addTag(EntityAutoDiscoveryPass::TAG);
+        $locatorDef->addTag(EntityAutoDiscoveryPass::TAG, [
+            'entity_manager' => $entityManager['name'],
+            'prefixes' => $discoveryPrefixes,
+        ]);
         $container->setDefinition($locatorId, $locatorDef);
 
         $driverId = $this->getObjectManagerElementName($entityManager['name'] . '_auto_discover_metadata_driver');
-        $container->setDefinition($driverId, new Definition(AttributeDriver::class, [new Reference($locatorId)]));
+        $container->setDefinition($driverId, new Definition(DiscoveryAttributeDriver::class, [new Reference($locatorId)]));
 
         $container->getDefinition($this->getObjectManagerElementName($entityManager['name'] . '_metadata_driver'))
             ->addMethodCall('setDefaultDriver', [new Reference($driverId)]);
     }
 
+    /**
+     * @param array<string, mixed> $entityManager
+     * @param list<string>         $discoveryPrefixes
+     */
+    private function isEntityAutoDiscoveryEnabled(array $entityManager, string $managerName, array $discoveryPrefixes, bool $singleEntityManager): bool
+    {
+        $autoDiscover = $entityManager['auto_discover_entities'];
+
+        if ($autoDiscover === false) {
+            if ($discoveryPrefixes !== []) {
+                throw new InvalidArgumentException(sprintf('The discovery mappings of the "%s" entity manager require "auto_discover_entities" to be enabled.', $managerName));
+            }
+
+            return false;
+        }
+
+        if ($autoDiscover === true || $discoveryPrefixes !== []) {
+            return true;
+        }
+
+        return $singleEntityManager
+            && $entityManager['mappings'] === []
+            && ! $entityManager['auto_mapping']
+            && self::missingEntityAutoDiscoveryRequirement() === null;
+    }
+
+    /**
+     * A mapping without "dir" and whose key is a namespace ending with a
+     * backslash declares a prefix whose entities are discovered by the manager.
+     *
+     * @param array<string, mixed> $mappings
+     *
+     * @return array{list<string>, array<string, mixed>}
+     */
+    private function separateDiscoveryMappings(string $managerName, array $mappings): array
+    {
+        $prefixes = [];
+        foreach ($mappings as $name => $mappingConfig) {
+            $mapping = (array) $mappingConfig;
+
+            if (($mapping['mapping'] ?? true) === false) {
+                continue;
+            }
+
+            $dir = $mapping['dir'] ?? false;
+            if (is_string($dir) && $dir !== '') {
+                continue;
+            }
+
+            $mappingName = (string) $name;
+            if (! str_contains($mappingName, '\\')) {
+                continue;
+            }
+
+            if (! str_ends_with($mappingName, '\\')) {
+                throw new InvalidArgumentException(sprintf('The discovery mapping "%s" of the "%s" entity manager must end with a backslash.', $mappingName, $managerName));
+            }
+
+            $type = $mapping['type'] ?? false;
+            if ($type !== false && $type !== 'attribute') {
+                throw new InvalidArgumentException(sprintf('The discovery mapping "%s" of the "%s" entity manager must use the "attribute" type.', $mappingName, $managerName));
+            }
+
+            $prefixes[] = $mappingName;
+            unset($mappings[$name]);
+        }
+
+        return [$prefixes, $mappings];
+    }
+
     private static function missingEntityAutoDiscoveryRequirement(): string|null
     {
+        // Resource tags were added in symfony/dependency-injection 7.3, and the
+        // attributes of abstract resource classes are read since 7.4. The latter
+        // is needed to discover mapped superclasses.
         /** @phpstan-ignore function.alreadyNarrowedType */
-        if (! method_exists(ContainerBuilder::class, 'findTaggedResourceIds')) {
-            return 'symfony/dependency-injection 8.2 (ContainerBuilder::findTaggedResourceIds())';
+        if (! method_exists(ContainerBuilder::class, 'findTaggedResourceIds') || ! class_exists(AutoconfigureResourceTag::class)) {
+            return 'symfony/dependency-injection 7.4 (resource tags on abstract classes)';
         }
 
         if (! (new ReflectionParameter([AttributeDriver::class, '__construct'], 'paths'))->getType() instanceof ReflectionUnionType) {
