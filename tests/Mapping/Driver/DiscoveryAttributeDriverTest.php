@@ -7,12 +7,22 @@ namespace Doctrine\Bundle\DoctrineBundle\Tests\Mapping\Driver;
 use Doctrine\Bundle\DoctrineBundle\Mapping\Driver\DiscoveryAttributeDriver;
 use Doctrine\Bundle\DoctrineBundle\Tests\Mapping\Driver\Fixtures\EntityFixture;
 use Doctrine\Bundle\DoctrineBundle\Tests\Mapping\Driver\Fixtures\MappedSuperclassFixture;
+use Doctrine\ORM\Mapping\Driver\AttributeDriver;
 use Doctrine\Persistence\Mapping\Driver\ClassNames;
 use PHPUnit\Framework\TestCase;
 use stdClass;
 
+use function class_exists;
+
 class DiscoveryAttributeDriverTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        if (! class_exists(AttributeDriver::class)) {
+            self::markTestSkipped('This test requires ORM.');
+        }
+    }
+
     public function testReturnsFalseForClassesInTheLocator(): void
     {
         $driver = new DiscoveryAttributeDriver(new ClassNames([EntityFixture::class]));
