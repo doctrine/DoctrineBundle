@@ -17,6 +17,7 @@ use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\RegisterDbalType
 use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\ServiceRepositoryCompilerPass;
 use Doctrine\Bundle\DoctrineBundle\Mapping\ClassMetadataFactory;
 use Doctrine\Bundle\DoctrineBundle\Mapping\ContainerEntityListenerResolver;
+use Doctrine\Bundle\DoctrineBundle\Mapping\Driver\DiscoveryAttributeDriver;
 use Doctrine\Bundle\DoctrineBundle\PropertyInfo\DoctrineExtractor;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepositoryInterface;
 use Doctrine\DBAL\Connection;
@@ -96,7 +97,6 @@ use function class_exists;
 use function count;
 use function dirname;
 use function glob;
-use function implode;
 use function in_array;
 use function interface_exists;
 use function is_a;
@@ -106,6 +106,8 @@ use function method_exists;
 use function realpath;
 use function reset;
 use function sprintf;
+use function str_contains;
+use function str_ends_with;
 use function str_replace;
 
 use const GLOB_NOSORT;
@@ -445,38 +447,6 @@ final class DoctrineExtension extends Extension
         }
 
         return $autoMappedManager;
-    }
-
-    /**
-     * Every entity manager with auto-discovery enabled receives the same class
-     * list, so only one of them can rely on it.
-     *
-     * @param array<string, array<string, mixed>> $managerConfigs
-     *
-     * @throws LogicException
-     */
-    private function validateEntityAutoDiscovery(array $managerConfigs, string $defaultEntityManager): void
-    {
-        if (self::missingEntityAutoDiscoveryRequirement() !== null) {
-            // The requirement error is reported when the option is enabled.
-            return;
-        }
-
-        $discoveringManagers = [];
-        foreach ($managerConfigs as $name => $manager) {
-            $enabled = $manager['auto_discover_entities']
-                ?? ($name === $defaultEntityManager && $manager['mappings'] === [] && ! $manager['auto_mapping']);
-
-            if (! $enabled) {
-                continue;
-            }
-
-            $discoveringManagers[] = $name;
-        }
-
-        if (count($discoveringManagers) > 1) {
-            throw new LogicException(sprintf('You cannot enable "auto_discover_entities" on more than one manager at the same time (found in "%s").', implode('", "', $discoveringManagers)));
-        }
     }
 
     private string $defaultConnection;
@@ -916,13 +886,19 @@ final class DoctrineExtension extends Extension
         $bundles                   = $container->getParameter('kernel.bundles');
         $config['entity_managers'] = $this->fixManagersAutoMappings($config['entity_managers'], $bundles);
 
-        $this->validateEntityAutoDiscovery($config['entity_managers'], (string) $config['default_entity_manager']);
+        $singleEntityManager = count($config['entity_managers']) === 1;
 
         $metadataDrivers = [];
 
         foreach ($config['entity_managers'] as $name => $entityManager) {
-            $entityManager['name'] = $name;
-            $this->loadOrmEntityManager($entityManager, $container, (string) $config['default_entity_manager']);
+            $entityManager['name']                           = $name;
+            [$discoveryPrefixes, $entityManager['mappings']] = $this->separateDiscoveryMappings($name, $entityManager['mappings']);
+
+            $this->loadOrmEntityManager($entityManager, $container);
+
+            if ($this->isEntityAutoDiscoveryEnabled($entityManager, $name, $discoveryPrefixes, $singleEntityManager)) {
+                $this->registerEntityAutoDiscoveryDriver($entityManager, $container, $discoveryPrefixes);
+            }
 
             // A custom metadata factory might not use the metadata driver to decide which classes are transient
             if (in_array($entityManager['class_metadata_factory_name'], [ORMClassMetadataFactory::class, ClassMetadataFactory::class], true)) {
@@ -1027,16 +1003,15 @@ final class DoctrineExtension extends Extension
     /**
      * Loads a configured ORM entity manager.
      *
-     * @param array<string, mixed> $entityManager        A configured ORM entity manager.
-     * @param ContainerBuilder     $container            A ContainerBuilder instance
-     * @param string               $defaultEntityManager The default entity manager name
+     * @param array<string, mixed> $entityManager A configured ORM entity manager.
+     * @param ContainerBuilder     $container     A ContainerBuilder instance
      */
-    private function loadOrmEntityManager(array $entityManager, ContainerBuilder $container, string $defaultEntityManager): void
+    private function loadOrmEntityManager(array $entityManager, ContainerBuilder $container): void
     {
         $ormConfigDef = $container->setDefinition(sprintf('doctrine.orm.%s_configuration', $entityManager['name']), new ChildDefinition('doctrine.orm.configuration'));
         $ormConfigDef->addTag(IdGeneratorPass::CONFIGURATION_TAG);
 
-        $this->loadOrmEntityManagerMappingInformation($entityManager, $ormConfigDef, $container, $defaultEntityManager);
+        $this->loadOrmEntityManagerMappingInformation($entityManager, $ormConfigDef, $container);
         $this->loadOrmCacheDrivers($entityManager, $container);
 
         if (isset($entityManager['entity_listener_resolver']) && $entityManager['entity_listener_resolver']) {
@@ -1217,7 +1192,7 @@ final class DoctrineExtension extends Extension
      * In the case of bundles everything is really optional (which leads to autodetection for this bundle) but
      * in the mappings key everything except alias is a required argument.
      */
-    private function loadOrmEntityManagerMappingInformation(array $entityManager, Definition $ormConfigDef, ContainerBuilder $container, string $defaultEntityManager): void
+    private function loadOrmEntityManagerMappingInformation(array $entityManager, Definition $ormConfigDef, ContainerBuilder $container): void
     {
         // reset state of drivers and alias map. They are only used by this methods and children.
         $this->drivers  = [];
@@ -1225,16 +1200,6 @@ final class DoctrineExtension extends Extension
 
         $this->loadMappingInformation($entityManager, $container);
         $this->registerMappingDrivers($entityManager, $container);
-
-        $autoDiscoverEntities = $entityManager['auto_discover_entities']
-            ?? ($entityManager['name'] === $defaultEntityManager
-                && $entityManager['mappings'] === []
-                && ! $entityManager['auto_mapping']
-                && self::missingEntityAutoDiscoveryRequirement() === null);
-
-        if ($autoDiscoverEntities) {
-            $this->registerEntityAutoDiscoveryDriver($entityManager, $container);
-        }
 
         $container->getDefinition($this->getObjectManagerElementName($entityManager['name'] . '_metadata_driver'));
         /** @psalm-suppress NoValue $this->drivers is set by $this->loadMappingInformation() call  */
@@ -1255,8 +1220,11 @@ final class DoctrineExtension extends Extension
         $ormConfigDef->addMethodCall('setEntityNamespaces', [$this->aliasMap]);
     }
 
-    /** @param array<string, mixed> $entityManager A configured ORM entity manager */
-    private function registerEntityAutoDiscoveryDriver(array $entityManager, ContainerBuilder $container): void
+    /**
+     * @param array<string, mixed> $entityManager     A configured ORM entity manager
+     * @param list<string>         $discoveryPrefixes The prefixes declared by the discovery mappings
+     */
+    private function registerEntityAutoDiscoveryDriver(array $entityManager, ContainerBuilder $container, array $discoveryPrefixes): void
     {
         $missingRequirement = self::missingEntityAutoDiscoveryRequirement();
         if ($missingRequirement !== null) {
@@ -1265,14 +1233,87 @@ final class DoctrineExtension extends Extension
 
         $locatorId  = $this->getObjectManagerElementName($entityManager['name'] . '_auto_discover_class_locator');
         $locatorDef = new Definition(ClassNames::class, [[]]);
-        $locatorDef->addTag(EntityAutoDiscoveryPass::TAG);
+        $locatorDef->addTag(EntityAutoDiscoveryPass::TAG, [
+            'entity_manager' => $entityManager['name'],
+            'prefixes' => $discoveryPrefixes,
+        ]);
         $container->setDefinition($locatorId, $locatorDef);
 
         $driverId = $this->getObjectManagerElementName($entityManager['name'] . '_auto_discover_metadata_driver');
-        $container->setDefinition($driverId, new Definition(AttributeDriver::class, [new Reference($locatorId)]));
+        $container->setDefinition($driverId, new Definition(DiscoveryAttributeDriver::class, [new Reference($locatorId)]));
 
         $container->getDefinition($this->getObjectManagerElementName($entityManager['name'] . '_metadata_driver'))
             ->addMethodCall('setDefaultDriver', [new Reference($driverId)]);
+    }
+
+    /**
+     * @param array<string, mixed> $entityManager
+     * @param list<string>         $discoveryPrefixes
+     */
+    private function isEntityAutoDiscoveryEnabled(array $entityManager, string $managerName, array $discoveryPrefixes, bool $singleEntityManager): bool
+    {
+        $autoDiscover = $entityManager['auto_discover_entities'];
+
+        if ($autoDiscover === false) {
+            if ($discoveryPrefixes !== []) {
+                throw new InvalidArgumentException(sprintf('The discovery mappings of the "%s" entity manager require "auto_discover_entities" to be enabled.', $managerName));
+            }
+
+            return false;
+        }
+
+        if ($autoDiscover === true || $discoveryPrefixes !== []) {
+            return true;
+        }
+
+        return $singleEntityManager
+            && $entityManager['mappings'] === []
+            && ! $entityManager['auto_mapping']
+            && self::missingEntityAutoDiscoveryRequirement() === null;
+    }
+
+    /**
+     * A mapping without "dir" and whose key is a namespace ending with a
+     * backslash declares a prefix whose entities are discovered by the manager.
+     *
+     * @param array<string, mixed> $mappings
+     *
+     * @return array{list<string>, array<string, mixed>}
+     */
+    private function separateDiscoveryMappings(string $managerName, array $mappings): array
+    {
+        $prefixes = [];
+        foreach ($mappings as $name => $mappingConfig) {
+            $mapping = (array) $mappingConfig;
+
+            if (($mapping['mapping'] ?? true) === false) {
+                continue;
+            }
+
+            $dir = $mapping['dir'] ?? false;
+            if (is_string($dir) && $dir !== '') {
+                continue;
+            }
+
+            $mappingName = (string) $name;
+            if (! str_contains($mappingName, '\\')) {
+                continue;
+            }
+
+            if (! str_ends_with($mappingName, '\\')) {
+                throw new InvalidArgumentException(sprintf('The discovery mapping "%s" of the "%s" entity manager must end with a backslash.', $mappingName, $managerName));
+            }
+
+            $type = $mapping['type'] ?? false;
+            if ($type !== false && $type !== 'attribute') {
+                throw new InvalidArgumentException(sprintf('The discovery mapping "%s" of the "%s" entity manager must use the "attribute" type.', $mappingName, $managerName));
+            }
+
+            $prefixes[] = $mappingName;
+            unset($mappings[$name]);
+        }
+
+        return [$prefixes, $mappings];
     }
 
     private static function missingEntityAutoDiscoveryRequirement(): string|null
