@@ -10,6 +10,7 @@ use Doctrine\Persistence\Mapping\Driver\ClassNames;
 use ReflectionClass;
 
 use function array_fill_keys;
+use function array_keys;
 use function is_a;
 
 /**
@@ -25,9 +26,15 @@ final class DiscoveryAttributeDriver extends AttributeDriver
 
     public function __construct(ClassNames $locator)
     {
-        parent::__construct($locator);
+        parent::__construct([]);
 
         $this->locatorClasses = array_fill_keys($locator->getClassNames(), true);
+    }
+
+    /** @return list<class-string> */
+    public function getAllClassNames(): array
+    {
+        return array_keys($this->locatorClasses);
     }
 
     /** @param class-string $className */
