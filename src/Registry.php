@@ -8,6 +8,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\ORMException;
 use Doctrine\Persistence\Proxy;
 use ProxyManager\Proxy\LazyLoadingInterface;
+use Psr\Container\ContainerInterface;
 use ReflectionClass;
 use Symfony\Bridge\Doctrine\ManagerRegistry;
 use Symfony\Component\DependencyInjection\Container;
@@ -26,9 +27,10 @@ use const PHP_VERSION_ID;
 class Registry extends ManagerRegistry implements ResetInterface
 {
     /**
-     * @param string[]              $connections
-     * @param string[]              $entityManagers
-     * @param array<string, string> $decoratedManagers Inner service id of each decorated entity manager, keyed by its service id
+     * @param string[]                $connections
+     * @param string[]                $entityManagers
+     * @param array<string, string>   $decoratedManagers    Inner service id of each decorated entity manager, keyed by its service id
+     * @param ContainerInterface|null $managerConfigurators The manager configurators of the entity managers, by manager name, used to restore the configured filters when a manager is reset
      */
     public function __construct(
         Container $container,
@@ -37,6 +39,7 @@ class Registry extends ManagerRegistry implements ResetInterface
         string $defaultConnection,
         string $defaultEntityManager,
         private readonly array $decoratedManagers = [],
+        private readonly ContainerInterface|null $managerConfigurators = null,
     ) {
         $this->container = $container;
 
@@ -108,7 +111,7 @@ class Registry extends ManagerRegistry implements ResetInterface
             $innerManager = isset($this->decoratedManagers[$serviceId]) ? $this->container->get($this->decoratedManagers[$serviceId]) : $manager;
 
             if ((! $innerManager instanceof LazyLoadingInterface && ! $innerManager instanceof LazyObjectInterface) || $manager->isOpen()) {
-                $manager->clear();
+                $this->clearManager($managerName, $manager);
 
                 return;
             }
@@ -119,12 +122,31 @@ class Registry extends ManagerRegistry implements ResetInterface
             }
 
             if ($manager->isOpen()) {
-                $manager->clear();
+                $this->clearManager($managerName, $manager);
 
                 return;
             }
         }
 
         $this->resetManager($managerName);
+    }
+
+    private function clearManager(string $managerName, EntityManagerInterface $manager): void
+    {
+        $manager->clear();
+
+        // The filters are part of the manager state: restore the configured ones, as a new manager would have them
+        if (! $this->managerConfigurators?->has($managerName)) {
+            return;
+        }
+
+        $configurator = $this->managerConfigurators->get($managerName);
+
+        // A custom configurator class that does not extend ManagerConfigurator keeps the previous behavior
+        if (! $configurator instanceof ManagerConfigurator) {
+            return;
+        }
+
+        $configurator->resetFilters($manager);
     }
 }

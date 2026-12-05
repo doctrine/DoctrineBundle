@@ -56,6 +56,7 @@ use Symfony\Bridge\Doctrine\Middleware\IdleConnection\Driver;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Adapter\PhpArrayAdapter;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\Compiler\ResolveChildDefinitionsPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -65,6 +66,7 @@ use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransportFactory;
 use Symfony\Component\Messenger\MessageBusInterface;
 
+use function array_keys;
 use function array_map;
 use function array_values;
 use function class_exists;
@@ -1619,6 +1621,41 @@ class DoctrineExtensionTest extends TestCase
     public function testTextContainsAnnotation(string $input, bool $expected): void
     {
         self::assertEquals($expected, DoctrineExtension::textContainsAnnotation('Entity', $input));
+    }
+
+    public function testRegistryReceivesTheManagerConfiguratorsOfEachEntityManager(): void
+    {
+        if (! interface_exists(EntityManagerInterface::class)) {
+            self::markTestSkipped('This test requires ORM');
+        }
+
+        $container = $this->getContainer();
+        $extension = new DoctrineExtension();
+
+        $config = BundleConfigurationBuilder::createBuilder()
+            ->addBaseConnection()
+            ->addEntityManager([
+                'default_entity_manager' => 'first',
+                'entity_managers' => [
+                    'first' => ['mappings' => ['XmlBundle' => []]],
+                    'second' => ['mappings' => ['XmlBundle' => []]],
+                ],
+            ])
+            ->build();
+
+        $extension->load([$config], $container);
+
+        $definition = $container->getDefinition('doctrine');
+
+        $this->assertSame([], $definition->getArgument(5), 'The decorated managers default to an empty list.');
+
+        $locator = $definition->getArgument(6);
+        $this->assertInstanceOf(ServiceLocatorArgument::class, $locator);
+
+        $references = $locator->getValues();
+        $this->assertSame(['first', 'second'], array_keys($references));
+        $this->assertEquals(new Reference('doctrine.orm.first_manager_configurator'), $references['first']);
+        $this->assertEquals(new Reference('doctrine.orm.second_manager_configurator'), $references['second']);
     }
 
     /** @param list<string> $bundles */

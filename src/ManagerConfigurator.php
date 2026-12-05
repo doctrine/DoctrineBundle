@@ -7,6 +7,8 @@ namespace Doctrine\Bundle\DoctrineBundle;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query\Filter\SQLFilter;
 
+use function array_keys;
+
 /**
  * Configurator for an EntityManager
  */
@@ -29,6 +31,36 @@ class ManagerConfigurator
      */
     public function configure(EntityManagerInterface $entityManager)
     {
+        $this->enableFilters($entityManager);
+    }
+
+    /**
+     * Restores the configured filters of an entity manager that is already in use.
+     *
+     * Suspended filters are dropped, every enabled filter is disabled, so the filters enabled at runtime are
+     * removed and the parameters set at runtime are lost, then the configured filters are enabled again.
+     *
+     * Only the filters from the configuration are restored. A subclass that enables more filters in configure()
+     * must also override this method.
+     */
+    public function resetFilters(EntityManagerInterface $entityManager): void
+    {
+        // Without a filter collection, no filter was enabled, suspended or configured
+        if (! $entityManager->hasFilters()) {
+            return;
+        }
+
+        $filterCollection = $entityManager->getFilters();
+
+        // Enabling a suspended filter drops the suspended instance, so restore() cannot bring it back later
+        foreach (array_keys($filterCollection->getSuspendedFilters()) as $filter) {
+            $filterCollection->enable($filter);
+        }
+
+        foreach (array_keys($filterCollection->getEnabledFilters()) as $filter) {
+            $filterCollection->disable($filter);
+        }
+
         $this->enableFilters($entityManager);
     }
 
