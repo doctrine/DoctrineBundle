@@ -84,6 +84,11 @@ EXCEPTION);
             $config->setProxyNamespace('Proxies');
         }
 
+        /** @phpstan-ignore function.alreadyNarrowedType */
+        if (method_exists($config, 'setUseSchemaEditorApi')) {
+            $config->setUseSchemaEditorApi(true);
+        }
+
         $em = new EntityManager(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $config), $config);
         (new SchemaTool($em))->createSchema([$em->getClassMetadata(Article::class)]);
 
