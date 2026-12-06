@@ -7,6 +7,7 @@ namespace Doctrine\Bundle\DoctrineBundle\Tests\Repository;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Bundle\DoctrineBundle\Tests\Repository\Fixtures\Article;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\Configuration;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
@@ -19,6 +20,7 @@ use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\RequiresMethod;
 use PHPUnit\Framework\Attributes\RequiresPhp;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use Symfony\Component\VarExporter\LazyGhostTrait;
 use Symfony\Component\VarExporter\LazyObjectInterface;
 use Symfony\Component\VarExporter\ProxyHelper;
@@ -85,7 +87,7 @@ EXCEPTION);
         }
 
         /** @phpstan-ignore function.alreadyNarrowedType */
-        if (method_exists($config, 'setUseSchemaEditorApi')) {
+        if (method_exists($config, 'setUseSchemaEditorApi') && (new ReflectionClass(Schema::class))->hasMethod('edit')) {
             $config->setUseSchemaEditorApi(true);
         }
 
