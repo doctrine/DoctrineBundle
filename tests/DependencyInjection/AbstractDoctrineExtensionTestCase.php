@@ -52,7 +52,6 @@ use function array_filter;
 use function array_keys;
 use function array_values;
 use function assert;
-use function end;
 use function interface_exists;
 use function is_dir;
 use function sprintf;
@@ -1090,12 +1089,14 @@ abstract class AbstractDoctrineExtensionTestCase extends TestCase
         $this->assertEmpty($defaultEventManager->getMethodCalls());
         $defaultEventManagerArguments = $defaultEventManager->getArguments();
 
-        $this->assertSame([['loadClassMetadata'], 'doctrine.orm.em1_listeners.attach_entity_listeners'], end($defaultEventManagerArguments[1]));
+        $this->assertContains([['loadClassMetadata'], 'doctrine.orm.em1_listeners.attach_entity_listeners'], $defaultEventManagerArguments[1]);
+        $this->assertNotContains([['loadClassMetadata'], 'doctrine.orm.em2_listeners.attach_entity_listeners'], $defaultEventManagerArguments[1]);
 
         $foobarEventManager = $container->getDefinition('doctrine.dbal.foobar_connection.event_manager');
         $this->assertEmpty($foobarEventManager->getMethodCalls());
         $foobarEventManagerArguments = $foobarEventManager->getArguments();
-        $this->assertSame([['loadClassMetadata'], 'doctrine.orm.em2_listeners.attach_entity_listeners'], end($foobarEventManagerArguments[1]));
+        $this->assertContains([['loadClassMetadata'], 'doctrine.orm.em2_listeners.attach_entity_listeners'], $foobarEventManagerArguments[1]);
+        $this->assertNotContains([['loadClassMetadata'], 'doctrine.orm.em1_listeners.attach_entity_listeners'], $foobarEventManagerArguments[1]);
     }
 
     public function testAttachLazyEntityListener(): void

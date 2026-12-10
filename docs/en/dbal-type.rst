@@ -126,6 +126,68 @@ that are resolved by the container:
     registered in the global registry, so the dependencies are injected there
     too.
 
+Configuring a Type per Column
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Columns that differ only by a setting, like the class their value is converted
+to, can share one type. Mark the constructor parameters that come from the
+column with ``#[ColumnOption]``: each column gives them through its ``options``,
+and the other parameters are autowired as usual:
+
+.. code-block:: php
+
+    use Doctrine\Bundle\DoctrineBundle\Attribute\AsDbalType;
+    use Doctrine\Bundle\DoctrineBundle\Attribute\ColumnOption;
+    use Doctrine\DBAL\Types\JsonType;
+
+    #[AsDbalType]
+    class SerializedType extends JsonType
+    {
+        public function __construct(
+            private readonly SerializerInterface $serializer,
+            #[ColumnOption] private readonly string $class,
+            #[ColumnOption] private readonly array $groups = ['database'],
+        ) {
+        }
+
+        // convertToPHPValue() denormalizes to $this->class...
+    }
+
+.. code-block:: php
+
+    #[ORM\Column(type: SerializedType::class, options: ['class' => Step::class . '[]'])]
+    private array $steps = [];
+
+    #[ORM\Column(type: SerializedType::class, options: ['class' => Schedule::class, 'groups' => ['schedule']])]
+    private ?Schedule $schedule = null;
+
+The container creates the type once per distinct set of options, when it is
+first used. The ORM and DBAL know a column by the name of its type only, so the
+bundle gives each set of options its own name, made of the type name followed by
+the options in JSON: ``ClassMetadata::getTypeOfField()`` returns
+``App\Doctrine\Type\SerializedType{"class":"App\\Dto\\Schedule","groups":["schedule"]}``.
+Every place that converts the value of the field uses it: hydration, inserts and
+updates, the change set, the schema tool.
+
+The type has no instance of its own: asking for it by its bare name fails. To
+convert a value outside of the ORM, or to type a DQL parameter, use the type of
+the field:
+
+.. code-block:: php
+
+    $type = $entityManager->getClassMetadata(Campaign::class)->getTypeOfField('schedule');
+    $connection->convertToDatabaseValue($schedule, $type);
+    $query->setParameter('schedule', $schedule, $type);
+
+The options must be JSON-encodable. A missing required option fails when the
+metadata of the entity is loaded. The other column options, like ``default`` or
+``comment``, are left to the schema.
+
+.. note::
+
+    Configuring a type per column requires DoctrineBundle >= 3.5, DBAL >= 4.6 and
+    Doctrine ORM >= 3.8.
+
 Restricting a Type to a Connection
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

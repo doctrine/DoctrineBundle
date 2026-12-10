@@ -16,9 +16,11 @@ use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\IdGeneratorPass;
 use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\RegisterDbalTypePass;
 use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\ServiceRepositoryCompilerPass;
 use Doctrine\Bundle\DoctrineBundle\Mapping\ClassMetadataFactory;
+use Doctrine\Bundle\DoctrineBundle\Mapping\ConfigureColumnTypesListener;
 use Doctrine\Bundle\DoctrineBundle\Mapping\ContainerEntityListenerResolver;
 use Doctrine\Bundle\DoctrineBundle\PropertyInfo\DoctrineExtractor;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepositoryInterface;
+use Doctrine\DBAL\Configuration as DbalConfiguration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Connections\PrimaryReadReplicaConnection;
 use Doctrine\DBAL\Driver\Middleware as MiddlewareInterface;
@@ -918,6 +920,14 @@ final class DoctrineExtension extends Extension
             $def
                 ->addTag('doctrine.event_listener', ['event' => Events::loadClassMetadata])
                 ->addTag('doctrine.event_listener', ['event' => Events::onClassMetadataNotFound]);
+        }
+
+        // The types that take column options need a per-connection type provider (DBAL >= 4.6).
+        // The listener runs after the others, which may still change the mapping of a column.
+        /** @phpstan-ignore function.alreadyNarrowedType (kept for DBAL < 4.6 compatibility) */
+        if (method_exists(DbalConfiguration::class, 'setTypeProvider')) {
+            $container->setDefinition('doctrine.orm.listeners.configure_column_types', new Definition(ConfigureColumnTypesListener::class))
+                ->addTag('doctrine.event_listener', ['event' => Events::loadClassMetadata, 'priority' => -100]);
         }
 
         $container->registerForAutoconfiguration(ServiceEntityRepositoryInterface::class)
