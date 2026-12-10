@@ -27,6 +27,7 @@ use function arsort;
 use function assert;
 use function count;
 use function in_array;
+use function method_exists;
 use function usort;
 
 /**
@@ -218,6 +219,13 @@ class DoctrineDataCollector extends BaseCollector implements LateDataCollectorIn
 
     public function lateCollect(): void
     {
+        /** @phpstan-ignore function.alreadyNarrowedType (kept for symfony/doctrine-bridge < 6.4.49, 7.4.22 and 8.1.10 compatibility) */
+        if (method_exists(parent::class, 'lateCollect')) {
+            parent::lateCollect();
+
+            $this->groupedQueries = null;
+        }
+
         $errors = [];
 
         foreach ($this->classesToValidate as $name => [$em, $classes]) {
