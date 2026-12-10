@@ -28,6 +28,8 @@ use Doctrine\ORM\Mapping\Driver\AttributeDriver;
 use Doctrine\ORM\Mapping\Embeddable;
 use Doctrine\ORM\Mapping\Entity;
 use Doctrine\ORM\Mapping\MappedSuperclass;
+use Doctrine\Persistence\ConnectionRegistry;
+use Doctrine\Persistence\ManagerRegistry;
 use InvalidArgumentException;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -102,7 +104,9 @@ class DoctrineExtensionTest extends TestCase
         $extension->load([$config], $container);
 
         $expectedAliases = [
+            ConnectionRegistry::class => 'doctrine',
             Connection::class => 'database_connection',
+            ManagerRegistry::class => 'doctrine',
             EntityManagerInterface::class => 'doctrine.orm.entity_manager',
         ];
 

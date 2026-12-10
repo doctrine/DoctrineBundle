@@ -18,6 +18,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\DefaultSchemaManagerFactory;
 use Doctrine\DBAL\Tools\Console\Command\RunSqlCommand;
 use Doctrine\DBAL\Tools\DsnParser;
+use Doctrine\Persistence\ConnectionRegistry;
 use Doctrine\Persistence\ManagerRegistry;
 use Symfony\Bridge\Doctrine\ContainerAwareEventManager;
 use Symfony\Bridge\Doctrine\Middleware\IdleConnection\Listener;
@@ -30,6 +31,7 @@ return static function (ContainerConfigurator $container): void {
     $container->services()
 
         ->alias(Connection::class, 'database_connection')
+        ->alias(ConnectionRegistry::class, 'doctrine')
         ->alias(ManagerRegistry::class, 'doctrine')
 
         ->set('data_collector.doctrine', DoctrineDataCollector::class)
