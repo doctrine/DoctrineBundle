@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler;
 
 use Doctrine\Bundle\DoctrineBundle\Attribute\AsDbalType;
+use Doctrine\Bundle\DoctrineBundle\Attribute\ColumnOption;
+use Doctrine\Bundle\DoctrineBundle\Dbal\ConfigurableTypeFactory;
+use Doctrine\Bundle\DoctrineBundle\Dbal\ConfigurableTypeProvider;
 use Doctrine\Bundle\DoctrineBundle\Dbal\TypeProviderGlobalFallback;
 use Doctrine\DBAL\Configuration as DbalConfiguration;
 use Doctrine\DBAL\Types\Type;
@@ -12,6 +15,7 @@ use Doctrine\DBAL\Types\TypeRegistry;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Internal\TypeProviderLocator;
 use ReflectionClass;
+use Symfony\Component\DependencyInjection\Argument\AbstractArgument;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
@@ -22,6 +26,7 @@ use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
 use Symfony\Component\DependencyInjection\Reference;
 
 use function array_filter;
+use function array_key_first;
 use function array_keys;
 use function array_map;
 use function class_exists;
@@ -37,6 +42,8 @@ use function str_starts_with;
 final class RegisterDbalTypePass implements CompilerPassInterface
 {
     private const string TAG = 'doctrine.dbal.type';
+
+    public const string CONFIGURABLE_TYPE_FACTORY_TAG = 'doctrine.dbal.configurable_type_factory';
 
     /** @param ReflectionClass<*> $reflector */
     public static function autoconfigureFromAttribute(ChildDefinition $definition, AsDbalType $type, ReflectionClass $reflector): void
@@ -127,6 +134,9 @@ final class RegisterDbalTypePass implements CompilerPassInterface
             $configTypes[$typeName]['class'] = $this->resolveTypeClass($parameterBag, $typeConfig['class'], sprintf('of the type "%s"', $typeName));
         }
 
+        // The types whose constructor takes column options, keyed by service id
+        $configurableTypes = [];
+
         foreach ($taggedServiceIds as $id => $tags) {
             $definition = $container->getDefinition($id);
 
@@ -142,11 +152,26 @@ final class RegisterDbalTypePass implements CompilerPassInterface
                 continue;
             }
 
-            $this->resolveTypeClass($parameterBag, $class, sprintf('of the service "%s"', $id));
+            $class         = $this->resolveTypeClass($parameterBag, $class, sprintf('of the service "%s"', $id));
+            $columnOptions = $this->getColumnOptions($class);
+            if ($columnOptions === []) {
+                continue;
+            }
+
+            $configurableTypes[$id] = [
+                'tags' => $tags,
+                'column_options' => $columnOptions,
+                'factory' => $this->registerConfigurableType($container, $id, $definition, $class, $columnOptions),
+            ];
+            unset($taggedServiceIds[$id]);
         }
 
-        if ($configTypes === [] && $taggedServiceIds === []) {
+        if ($configTypes === [] && $taggedServiceIds === [] && $configurableTypes === []) {
             return;
+        }
+
+        if ($configurableTypes !== [] && interface_exists(EntityManagerInterface::class) && ! class_exists(TypeProviderLocator::class)) {
+            throw new InvalidArgumentException(sprintf('The DBAL type service "%s" takes column options, which requires doctrine/orm 3.8 or higher.', array_key_first($configurableTypes)));
         }
 
         $this->registerGlobalTypes($container, $configTypes, $taggedServiceIds);
@@ -177,13 +202,36 @@ final class RegisterDbalTypePass implements CompilerPassInterface
                 }
             }
 
+            $factories     = [];
+            $columnOptions = [];
+            foreach ($configurableTypes as $id => $configurableType) {
+                foreach ($configurableType['tags'] as $tag) {
+                    if ($name !== ($tag['connection'] ?? $name)) {
+                        continue;
+                    }
+
+                    $typeName                 = $tag['type_name'] ?? $id;
+                    $factories[$typeName]     = new Reference($configurableType['factory']);
+                    $columnOptions[$typeName] = $configurableType['column_options'];
+                }
+            }
+
             $providerId = sprintf('doctrine.dbal.%s_connection.type_provider', $name);
 
             // The locator is keyed by type name: the provider falls back to the global registry for
             // the other names, so an override of a built-in type in the global registry applies.
             $locatorRef = ServiceLocatorTagPass::register($container, $services);
+            $provider   = new Definition(TypeProviderGlobalFallback::class, [$locatorRef]);
 
-            $container->setDefinition($providerId, new Definition(TypeProviderGlobalFallback::class, [$locatorRef]));
+            if ($factories !== []) {
+                $provider = new Definition(ConfigurableTypeProvider::class, [
+                    $provider,
+                    ServiceLocatorTagPass::register($container, $factories),
+                    $columnOptions,
+                ]);
+            }
+
+            $container->setDefinition($providerId, $provider);
 
             $container
                 ->getDefinition(sprintf('doctrine.dbal.%s_connection.configuration', $name))
@@ -274,7 +322,11 @@ final class RegisterDbalTypePass implements CompilerPassInterface
                 throw new InvalidArgumentException(sprintf('The definition of "%s" must define its class.', $id));
             }
 
-            $this->resolveTypeClass($parameterBag, $class, sprintf('of the service "%s"', $id));
+            $class = $this->resolveTypeClass($parameterBag, $class, sprintf('of the service "%s"', $id));
+
+            if ($this->getColumnOptions($class) !== []) {
+                throw new InvalidArgumentException(sprintf('The DBAL type service "%s" takes column options, which requires doctrine/dbal 4.6 or higher.', $id));
+            }
 
             foreach ($tags as $tag) {
                 $typeName = $tag['type_name'] ?? $id;
@@ -291,6 +343,57 @@ final class RegisterDbalTypePass implements CompilerPassInterface
 
         $container->getDefinition('doctrine.dbal.connection_factory')
             ->setArgument(0, ServiceLocatorTagPass::register($container, $services));
+    }
+
+    /**
+     * Returns the parameters of the constructor marked with #[ColumnOption], and whether each one
+     * is required.
+     *
+     * @param class-string<Type> $class
+     *
+     * @return array<string, bool>
+     */
+    private function getColumnOptions(string $class): array
+    {
+        $columnOptions = [];
+        foreach ((new ReflectionClass($class))->getConstructor()?->getParameters() ?? [] as $parameter) {
+            if ($parameter->getAttributes(ColumnOption::class) === []) {
+                continue;
+            }
+
+            $columnOptions[$parameter->name] = ! $parameter->isOptional();
+        }
+
+        return $columnOptions;
+    }
+
+    /**
+     * A type that takes column options has no instance of its own: a factory creates one per set
+     * of options. The container still autowires the other arguments of the type, which
+     * ResolveConfigurableDbalTypesPass then hands to the factory.
+     *
+     * @param class-string<Type>  $class
+     * @param array<string, bool> $columnOptions
+     *
+     * @return string The id of the factory
+     */
+    private function registerConfigurableType(ContainerBuilder $container, string $id, Definition $definition, string $class, array $columnOptions): string
+    {
+        if ($definition->getFactory() !== null) {
+            throw new InvalidArgumentException(sprintf('The DBAL type service "%s" takes column options, so it must be created by its constructor, not by a factory.', $id));
+        }
+
+        foreach (array_keys($columnOptions) as $option) {
+            $definition->setArgument('$' . $option, new AbstractArgument(sprintf('Filled with the "%s" option of each column.', $option)));
+        }
+
+        $factoryId = $id . '.configurable_type_factory';
+        $container->setDefinition($factoryId, new Definition(ConfigurableTypeFactory::class, [
+            $class,
+            new AbstractArgument('Set by ResolveConfigurableDbalTypesPass.'),
+        ]))->addTag(self::CONFIGURABLE_TYPE_FACTORY_TAG, ['type_service' => $id]);
+
+        return $factoryId;
     }
 
     /**

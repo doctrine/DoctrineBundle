@@ -15,6 +15,7 @@ use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\MiddlewaresPass;
 use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\RegisterDbalTypePass;
 use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\RemoveLoggingMiddlewarePass;
 use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\RemoveProfilerControllerPass;
+use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\ResolveConfigurableDbalTypesPass;
 use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\ServiceRepositoryCompilerPass;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -100,6 +101,8 @@ class DoctrineBundle extends Bundle
         // negative priority also places it after the passes that other bundles add with the default
         // priority, because those passes can declare types too.
         $container->addCompilerPass(new RegisterDbalTypePass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -10);
+        // Needs the types autowired, and must remove their templates before the removing passes
+        $container->addCompilerPass(new ResolveConfigurableDbalTypesPass(), PassConfig::TYPE_BEFORE_REMOVING);
     }
 
     public function shutdown(): void
