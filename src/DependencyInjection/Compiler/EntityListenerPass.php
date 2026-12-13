@@ -120,8 +120,11 @@ class EntityListenerPass implements CompilerPassInterface
 
         if (isset($attributes['method'])) {
             $args[] = $attributes['method'];
-        } elseif (isset($attributes['event']) && ! method_exists($class, $attributes['event']) && method_exists($class, '__invoke')) {
-            $args[] = '__invoke';
+        } elseif (isset($attributes['event'])) {
+            $listenerClass = $container->getParameterBag()->resolveValue($class);
+            if (! method_exists($listenerClass, $attributes['event']) && method_exists($listenerClass, '__invoke')) {
+                $args[] = '__invoke';
+            }
         }
 
         $container->findDefinition($listenerId)->addMethodCall('addEntityListener', $args);
