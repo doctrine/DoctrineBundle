@@ -6,6 +6,7 @@ namespace Doctrine\Bundle\DoctrineBundle\Tests\DependencyInjection\Compiler;
 
 use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\EntityListenerPass;
 use Doctrine\Bundle\DoctrineBundle\Mapping\ContainerEntityListenerResolver;
+use Doctrine\Bundle\DoctrineBundle\Tests\DependencyInjection\Fixtures\InvokableEntityListener;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Events;
@@ -30,7 +31,7 @@ class EntityListenerPassTest extends TestCase
     }
 
     #[DataProvider('provideEvents')]
-    public function testEntityListenersAreRegistered(string|null $event, string|null $method, string|null $expectedMethod): void
+    public function testEntityListenersAreRegistered(string|null $event, string|null $method, string|null $expectedMethod, bool $parameterizedClass = false): void
     {
         $container = new ContainerBuilder();
         $container->addCompilerPass(new EntityListenerPass());
@@ -46,7 +47,10 @@ class EntityListenerPassTest extends TestCase
             'event' => $event,
             'method' => $method,
         ];
-        $container->register(TestListener::class)->addTag('doctrine.orm.entity_listener', $tagAttributes);
+        $class         = $parameterizedClass ? InvokableEntityListener::class : TestListener::class;
+        $container->setParameter('app.listener.class', $class);
+        $container->register($class, $parameterizedClass ? '%app.listener.class%' : $class)
+            ->addTag('doctrine.orm.entity_listener', $tagAttributes);
 
         $container->compile();
 
@@ -55,12 +59,12 @@ class EntityListenerPassTest extends TestCase
         $methodCalls = $definition->getMethodCalls();
         self::assertSame('addEntityListener', $methodCalls[0][0]);
         self::assertSame(stdClass::class, $methodCalls[0][1][0]);
-        self::assertSame(TestListener::class, $methodCalls[0][1][1]);
+        self::assertSame($class, $methodCalls[0][1][1]);
         self::assertSame($event, $methodCalls[0][1][2]);
         self::assertSame($expectedMethod, $methodCalls[0][1][3] ?? null);
     }
 
-    /** @return iterable<array{0: ?string, 1: ?string, 2: ?string}> */
+    /** @return iterable<array{0: ?string, 1: ?string, 2: ?string, 3?: bool}> */
     public static function provideEvents(): iterable
     {
         if (! class_exists(Events::class)) {
@@ -74,6 +78,7 @@ class EntityListenerPassTest extends TestCase
         yield 'Without event' => [null, null, null];
         yield 'With event and custom method' => [Events::postLoad, 'postLoadHandler', 'postLoadHandler'];
         yield 'With event and no matching method' => [Events::postLoad, null, '__invoke'];
+        yield 'With a parameterized class and no matching method' => [Events::prePersist, null, '__invoke', true];
     }
 
     public function testMultipleAttributesOnSameClassKeepTheCorrectOrder(): void
