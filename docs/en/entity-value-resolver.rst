@@ -40,6 +40,21 @@ request: in a console command resolved by
 such context, so evaluating them throws a ``LogicException`` rather than reporting
 that nobody is authenticated.
 
+Closures
+--------
+
+With Symfony 8.3 and higher, a closure passed to ``expr`` receives a
+``Symfony\Bridge\Doctrine\Attribute\MapEntityContext`` as third argument. The
+bundle gives it the ``security.token_storage`` service, so its ``getUser()`` method
+returns the currently authenticated user, or ``null`` when there is none:
+
+.. code-block:: php
+
+    #[MapEntity(class: Visit::class, expr: static fn (Request $request, VisitRepository $repository, MapEntityContext $context) => $repository->findLatest($context->getUser()))]
+
+Like ``current_user()``, ``getUser()`` throws a ``LogicException`` in a console
+command, and when SecurityBundle is not installed.
+
 Registering your own functions
 ------------------------------
 
