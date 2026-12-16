@@ -41,6 +41,7 @@ use ReflectionUnionType;
 use Symfony\Bridge\Doctrine\ArgumentResolver\Console\EntityValueResolver as ConsoleEntityValueResolver;
 use Symfony\Bridge\Doctrine\ArgumentResolver\EntityValueResolver;
 use Symfony\Bridge\Doctrine\Attribute\MapEntity;
+use Symfony\Bridge\Doctrine\Attribute\MapEntityContext;
 use Symfony\Bridge\Doctrine\Middleware\Debug\Query;
 use Symfony\Bridge\Doctrine\Middleware\IdleConnection\Driver;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
@@ -1513,7 +1514,7 @@ class DoctrineExtensionTest extends TestCase
 
         $controllerResolver = $container->getDefinition('doctrine.orm.entity_value_resolver');
 
-        $this->assertEquals([
+        $expectedArguments = [
             0 => new Reference('doctrine'),
             1 => new Reference('doctrine.orm.entity_value_resolver.expression_language', $container::IGNORE_ON_INVALID_REFERENCE),
             2 => (new Definition(MapEntity::class))->setArguments([
@@ -1521,7 +1522,13 @@ class DoctrineExtensionTest extends TestCase
                 '$disabled' => false,
             ]),
             3 => ['Throwable' => 'stdClass'],
-        ], $controllerResolver->getArguments());
+        ];
+
+        if (class_exists(MapEntityContext::class)) {
+            $expectedArguments[4] = new Reference('security.token_storage', $container::NULL_ON_INVALID_REFERENCE);
+        }
+
+        $this->assertEquals($expectedArguments, $controllerResolver->getArguments());
 
         $container = $this->getContainer();
 

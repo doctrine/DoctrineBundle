@@ -54,6 +54,7 @@ use ReflectionParameter;
 use ReflectionUnionType;
 use Symfony\Bridge\Doctrine\ArgumentResolver\Console\EntityValueResolver;
 use Symfony\Bridge\Doctrine\Attribute\MapEntity;
+use Symfony\Bridge\Doctrine\Attribute\MapEntityContext;
 use Symfony\Bridge\Doctrine\IdGenerator\UlidGenerator;
 use Symfony\Bridge\Doctrine\IdGenerator\UuidGenerator;
 use Symfony\Bridge\Doctrine\Middleware\Debug\Query;
@@ -845,6 +846,11 @@ final class DoctrineExtension extends Extension
 
         // Symfony 7.3 and higher expose type alias support in the EntityValueResolver
         $controllerValueResolverDefinition->setArgument(3, $config['resolve_target_entities']);
+
+        // Symfony 8.3 and higher pass a MapEntityContext to the closures of #[MapEntity]
+        if (class_exists(MapEntityContext::class)) {
+            $controllerValueResolverDefinition->setArgument(4, new Reference('security.token_storage', ContainerBuilder::NULL_ON_INVALID_REFERENCE));
+        }
 
         // The Console ValueResolverInterface and EntityValueResolver is available in Symfony 8.1 and higher
         if (interface_exists(ValueResolverInterface::class) && class_exists(EntityValueResolver::class)) {
