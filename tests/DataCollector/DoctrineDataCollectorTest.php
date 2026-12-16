@@ -18,8 +18,10 @@ use Doctrine\ORM\Mapping\ClassMetadataFactory;
 use Doctrine\ORM\Mapping\MappingException;
 use Doctrine\ORM\UnitOfWork;
 use Doctrine\Persistence\ManagerRegistry;
+use PHPUnit\Framework\Attributes\RequiresMethod;
 use ReflectionClass;
 use stdClass;
+use Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector as BaseCollector;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -274,6 +276,46 @@ class DoctrineDataCollectorTest extends TestCase
         $this->assertCount(2, $groupedQueries['default']);
         $this->assertSame('SELECT * FROM bar', $groupedQueries['default'][1]['sql']);
         $this->assertSame(1, $groupedQueries['default'][1]['count']);
+    }
+
+    #[RequiresMethod(BaseCollector::class, 'lateCollect')]
+    public function testLateCollectCollectsQueriesExecutedAfterCollect(): void
+    {
+        $debugDataHolder = $this->createStub(DebugDataHolder::class);
+
+        $queries = [
+            'default' => [
+                [
+                    'sql' => 'SELECT * FROM foo',
+                    'params' => [],
+                    'types' => null,
+                    'executionMS' => 10,
+                ],
+            ],
+        ];
+
+        $debugDataHolder->method('getData')
+            ->willReturnCallback(static function () use (&$queries) {
+                return $queries;
+            });
+
+        $collector = $this->createCollector([], true, $debugDataHolder);
+        $collector->collect(new Request(), new Response());
+
+        $queries['default'][] = [
+            'sql' => 'SELECT * FROM bar',
+            'params' => [],
+            'types' => null,
+            'executionMS' => 10,
+        ];
+
+        $this->assertSame(1, $collector->getQueryCount());
+        $this->assertCount(1, $collector->getGroupedQueries()['default']);
+
+        $collector->lateCollect();
+
+        $this->assertSame(2, $collector->getQueryCount());
+        $this->assertCount(2, $collector->getGroupedQueries()['default']);
     }
 
     public function testGetGroupedQueriesExecutionPercent(): void
