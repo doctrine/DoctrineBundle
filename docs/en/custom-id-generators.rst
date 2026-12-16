@@ -3,9 +3,10 @@ Custom ID Generators
 
 Custom ID generators are classes that allow implementing custom logic to generate
 identifiers for your entities. They extend ``Doctrine\ORM\Id\AbstractIdGenerator``
-and implement the custom logic in the ``generate(EntityManager $em, $entity)``
-method. Before Doctrine bundle 2.3, custom ID generators were always created
-without any constructor arguments.
+and implement the ``generateId(EntityManagerInterface $em, object|null $entity): mixed``
+method. The first argument implements ``Doctrine\ORM\EntityManagerInterface``.
+Before Doctrine bundle 2.3, custom ID generators were always created without any
+constructor arguments.
 
 Starting with Doctrine bundle 2.3, the ``CustomIdGenerator`` attribute can be
 used to reference any services tagged with the ``doctrine.id_generator`` tag.
