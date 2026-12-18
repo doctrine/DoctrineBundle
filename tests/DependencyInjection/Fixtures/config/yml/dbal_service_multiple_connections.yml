@@ -7,6 +7,16 @@ doctrine:
                 user: mysql_user
                 password: mysql_s3cr3t
                 unix_socket: /path/to/mysqld.sock
+            mysqli:
+                driver: mysqli
+                dbname: mysqli_db
+                user: mysqli_user
+                password: mysqli_s3cr3t
+                ssl_key: mysql-key.pem
+                ssl_cert: mysql-cert.pem
+                ssl_ca: mysql-ca.pem
+                ssl_capath: /path/to/mysql-ca
+                ssl_cipher: AES256-SHA
             sqlite:
                 driver: pdo_sqlite
                 dbname: sqlite_db
