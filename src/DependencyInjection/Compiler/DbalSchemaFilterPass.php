@@ -9,6 +9,7 @@ use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 
+use function array_keys;
 use function sprintf;
 
 /**
@@ -20,18 +21,21 @@ final class DbalSchemaFilterPass implements CompilerPassInterface
 {
     public function process(ContainerBuilder $container): void
     {
-        $filters = $container->findTaggedServiceIds('doctrine.dbal.schema_filter');
+        if (! $container->hasParameter('doctrine.connections')) {
+            return;
+        }
+
+        $filters         = $container->findTaggedServiceIds('doctrine.dbal.schema_filter');
+        $connectionNames = array_keys($container->getParameter('doctrine.connections'));
 
         $connectionFilters = [];
         foreach ($filters as $id => $tagAttributes) {
             foreach ($tagAttributes as $attributes) {
-                $name = $attributes['connection'] ?? $container->getParameter('doctrine.default_connection');
+                $names = isset($attributes['connection']) ? [$attributes['connection']] : $connectionNames;
 
-                if (! isset($connectionFilters[$name])) {
-                    $connectionFilters[$name] = [];
+                foreach ($names as $name) {
+                    $connectionFilters[$name][] = new Reference($id);
                 }
-
-                $connectionFilters[$name][] = new Reference($id);
             }
         }
 
