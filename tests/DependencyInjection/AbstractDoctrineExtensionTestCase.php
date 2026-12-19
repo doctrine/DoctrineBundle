@@ -976,7 +976,7 @@ abstract class AbstractDoctrineExtensionTestCase extends TestCase
         $container->registerExtension($loader);
         $container->addCompilerPass(new DbalSchemaFilterPass());
 
-        // ignore table1 table on "default" connection
+        // ignore table1 table on all connections
         $container->register('dummy_filter1', DummySchemaAssetsFilter::class)
             ->setArguments(['table1'])
             ->addTag('doctrine.dbal.schema_filter');
@@ -992,9 +992,10 @@ abstract class AbstractDoctrineExtensionTestCase extends TestCase
         $expectedConnectionAssets = [
             // ignores table1 + schema_filter applies
             'connection1' => ['table2', 'table3'],
-            // ignores table2, no schema_filter applies
-            'connection2' => ['table1', 'table3', 't_ignored'],
-            // connection3 has no ignores, handled separately
+            // ignores table1 + table2, no schema_filter applies
+            'connection2' => ['table3', 't_ignored'],
+            // ignores table1, no schema_filter applies
+            'connection3' => ['table2', 'table3', 't_ignored'],
         ];
 
         $this->compileContainer($container);
