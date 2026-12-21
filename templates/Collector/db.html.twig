@@ -299,16 +299,23 @@
                                                                 <td>{{ loop.index }}</td>
                                                                 <td>
                                                                             <span class="text-small">
-                                                                                {% set line_number = trace.line|default(query.backtrace[loop.index].line|default(1)) %}
-                                                                                {% if trace.file is defined %}
-                                                                                    <a href="{{ trace.file|file_link(line_number) }}">
-                                                                                {% endif %}
-                                                                                        {{- query.backtrace[loop.index].class|default ~ (query.backtrace[loop.index].class is defined ? trace.type|default('::')) -}}
+                                                                                {% if trace.template is defined %}
+                                                                                    {{- trace.template -}}
+                                                                                    <span class="status-warning">{% if trace.block is defined %} :: {{ trace.block }}(){% endif %}</span>
+                                                                                {% elseif trace.file is defined and '.twig' in trace.file %}
+                                                                                    <a href="{{ trace.file|file_link(trace.line|default(1)) }}">{{- trace.file|split('/')|last -}}</a> (line {{ trace.line|default(1) }})
+                                                                                {% else %}
+                                                                                    {% set line_number = trace.line|default(query.backtrace[loop.index].line|default(1)) %}
+                                                                                    {% if trace.file is defined %}
+                                                                                        <a href="{{ trace.file|file_link(line_number) }}">
+                                                                                    {% endif %}
+                                                                                    {{- query.backtrace[loop.index].class|default ~ (query.backtrace[loop.index].class is defined ? trace.type|default('::')) -}}
                                                                                     <span class="status-warning">{{ query.backtrace[loop.index].function|default(trace.function) }}</span>
-                                                                                {% if trace.file is defined %}
-                                                                                    </a>
+                                                                                    {% if trace.file is defined %}
+                                                                                        </a>
+                                                                                    {% endif %}
+                                                                                    (line {{ line_number }})
                                                                                 {% endif %}
-                                                                                (line {{ line_number }})
                                                                             </span>
                                                                 </td>
                                                             </tr>
