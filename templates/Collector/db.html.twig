@@ -302,6 +302,7 @@
                                                                                 {% if trace.template is defined %}
                                                                                     <a href="{{ trace.file|file_link(trace.line|default(0)) }}">{{- trace.template -}}</a>
                                                                                     <span class="status-warning">{% if trace.block is defined %} :: {{ trace.block }}(){% endif %}</span>
+                                                                                    {% if trace.line is defined %}(line {{ trace.line }}){% endif %}
                                                                                 {% else %}
                                                                                     {% set line_number = trace.line|default(query.backtrace[loop.index].line|default(1)) %}
                                                                                     {% if trace.file is defined %}
