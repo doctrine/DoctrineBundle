@@ -6,8 +6,11 @@ namespace Doctrine\Bundle\DoctrineBundle\Middleware;
 
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 use Symfony\Bridge\Doctrine\Middleware\Debug\Query;
+use Twig\Environment;
+use Twig\Util\TemplateBacktraceMapper;
 
 use function array_slice;
+use function class_exists;
 use function debug_backtrace;
 use function in_array;
 
@@ -19,14 +22,18 @@ class BacktraceDebugDataHolder extends DebugDataHolder
     /** @var array<string, array<int|string, mixed>[]> */
     private array $backtraces = [];
 
-    private readonly TwigBacktraceMapper $twigMapper;
+    private readonly TemplateBacktraceMapper|null $twigMapper;
 
     /** @param string[] $connWithBacktraces */
     public function __construct(
         private readonly array $connWithBacktraces,
-        TwigBacktraceMapper|null $twigMapper = null,
+        Environment|null $twig = null,
     ) {
-        $this->twigMapper = $twigMapper ?? new TwigBacktraceMapper();
+        // TemplateBacktraceMapper was added in Twig 3.33. Without it, the
+        // backtrace keeps pointing to the compiled template file.
+        $this->twigMapper = $twig !== null && class_exists(TemplateBacktraceMapper::class)
+            ? new TemplateBacktraceMapper($twig->getLoader())
+            : null;
     }
 
     public function reset(): void
@@ -44,11 +51,23 @@ class BacktraceDebugDataHolder extends DebugDataHolder
             return;
         }
 
-        // array_slice to skip middleware calls in the trace. Objects are
-        // needed to map a compiled Twig template back to its source.
-        $this->backtraces[$connectionName][] = $this->twigMapper->map(
-            array_slice(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS | DEBUG_BACKTRACE_PROVIDE_OBJECT), 2),
-        );
+        // array_slice to skip middleware calls in the trace. Template objects
+        // are needed to map a compiled Twig template back to its source.
+        $trace = array_slice(debug_backtrace(
+            DEBUG_BACKTRACE_IGNORE_ARGS | ($this->twigMapper !== null ? DEBUG_BACKTRACE_PROVIDE_OBJECT : 0),
+        ), 2);
+
+        if ($this->twigMapper !== null) {
+            $trace = $this->twigMapper->map($trace);
+        }
+
+        // The template objects are only needed for the mapping and must not
+        // end up in the profiler data, where they would be serialized.
+        foreach ($trace as $index => $frame) {
+            unset($trace[$index]['object']);
+        }
+
+        $this->backtraces[$connectionName][] = $trace;
     }
 
     /** @return array<string, array<string, mixed>[]> */

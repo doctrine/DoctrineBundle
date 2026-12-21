@@ -25,6 +25,7 @@ return static function (ContainerConfigurator $container): void {
         ->set('doctrine.debug_data_holder', BacktraceDebugDataHolder::class)
             ->args([
                 [],
+                service('twig')->nullOnInvalid(),
             ])
             ->tag('kernel.reset', ['method' => 'reset'])
 
