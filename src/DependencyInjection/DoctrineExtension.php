@@ -169,7 +169,7 @@ final class DoctrineExtension extends Extension
             ], (array) $mappingConfig);
 
             $mappingConfig['dir'] = $container->getParameterBag()->resolveValue($mappingConfig['dir']);
-            // a bundle configuration is detected by realizing that the specified dir is not absolute and existing
+            // A missing mapping directory indicates a bundle mapping unless is_bundle is set explicitly.
             if (! isset($mappingConfig['is_bundle'])) {
                 $mappingConfig['is_bundle'] = ! is_dir((string) $mappingConfig['dir']);
             }
