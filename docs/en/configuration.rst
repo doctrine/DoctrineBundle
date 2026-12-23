@@ -985,11 +985,27 @@ can control. The following configuration options exist for a mapping:
     namespace aliases. This option will be removed in DoctrineBundle 4.0.
 
 ``is_bundle``
-    This option is a derived value from ``dir`` and by default is set to true if
-    dir is relative proved by a ``file_exists()`` check that returns false. It
-    is false if the existence check returns true. In this case an absolute path
-    was specified and the metadata files are most likely in a directory outside
-    of a bundle.
+    Whether the mapping name refers to an enabled bundle. When this option is
+    not set, it is inferred from ``dir``: ``false`` if ``dir`` is an existing
+    directory and ``true`` otherwise. For a bundle mapping, ``dir`` defaults
+    to the bundle's ``Entity`` directory for attribute and static PHP mappings,
+    or its ``config/doctrine`` directory (``Resources/config/doctrine`` on
+    older bundles) for other mapping types. An explicit ``dir`` is relative to
+    the bundle directory. A mapping outside a bundle therefore needs an
+    existing ``dir``. Setting
+    ``is_bundle`` to ``false`` explicitly skips the inference, so a missing
+    directory is reported as such instead of as an unknown bundle. For example:
+
+    .. code-block:: yaml
+
+        doctrine:
+            orm:
+                mappings:
+                    App:
+                        type: attribute
+                        is_bundle: false
+                        dir: '%kernel.project_dir%/src/Entity'
+                        prefix: 'App\Entity'
 
 Filters Configuration
 ~~~~~~~~~~~~~~~~~~~~~
