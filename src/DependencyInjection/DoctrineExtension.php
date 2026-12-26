@@ -54,6 +54,7 @@ use ReflectionParameter;
 use ReflectionUnionType;
 use Symfony\Bridge\Doctrine\ArgumentResolver\Console\EntityValueResolver;
 use Symfony\Bridge\Doctrine\Attribute\MapEntity;
+use Symfony\Bridge\Doctrine\EventListener\WithoutDoctrineFilterAttributeListener;
 use Symfony\Bridge\Doctrine\IdGenerator\UlidGenerator;
 use Symfony\Bridge\Doctrine\IdGenerator\UuidGenerator;
 use Symfony\Bridge\Doctrine\Middleware\Debug\Query;
@@ -796,6 +797,11 @@ final class DoctrineExtension extends Extension
         // EntityExistsValidator exists since symfony/doctrine-bridge 8.2
         if (! class_exists(ConstraintValidator::class) || ! class_exists(EntityExistsValidator::class)) {
             $container->removeDefinition('doctrine.orm.validator.entity_exists');
+        }
+
+        // WithoutDoctrineFilterAttributeListener exists since symfony/doctrine-bridge 8.3
+        if (! class_exists(WithoutDoctrineFilterAttributeListener::class)) {
+            $container->removeDefinition('doctrine.orm.without_doctrine_filter_attribute_listener');
         }
 
         if (! class_exists(UlidGenerator::class)) {

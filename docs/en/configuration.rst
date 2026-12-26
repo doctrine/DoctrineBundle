@@ -1023,6 +1023,21 @@ You can easily define `doctrine filters`_ in your configuration file:
 ``myParameter: myValue``
     Bind the value ``myValue`` to the parameter ``myParameter`` (Optional)
 
+With Symfony 8.3 and higher, add the ``#[WithoutDoctrineFilter]`` attribute to a
+controller to suspend a filter while it runs. The filter is already suspended when
+the entities passed as controller arguments are loaded, and it is restored
+afterwards with its parameters:
+
+.. code-block:: php
+
+    use Symfony\Bridge\Doctrine\Attribute\WithoutDoctrineFilter;
+
+    #[WithoutDoctrineFilter('myFilter')]
+    public function show(Product $product): Response
+    {
+        // ...
+    }
+
 .. _doctrine filters: https://www.doctrine-project.org/projects/doctrine-orm/en/current/reference/filters.html
 
 .. _`reference-dbal-configuration`:

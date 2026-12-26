@@ -9,6 +9,7 @@ use Doctrine\Bundle\DoctrineBundle\Tests\ArgumentResolver\Fixtures\Post;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use Symfony\Bridge\Doctrine\EventListener\WithoutDoctrineFilterAttributeListener;
 use Symfony\Component\ExpressionLanguage\ExpressionLanguage;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\VarExporter\LazyObjectInterface;
@@ -123,6 +124,46 @@ class EntityValueResolverFunctionalTest extends TestCase
                 ['id' => $post->id, 'title' => 'Hello world'],
                 json_decode((string) $response->getContent(), true),
             );
+        } finally {
+            $kernel->shutdown();
+        }
+    }
+
+    public function testFilterIsSuspendedWhenTheEntityArgumentIsResolved(): void
+    {
+        if (! interface_exists(EntityManagerInterface::class)) {
+            self::markTestSkipped('This test requires ORM');
+        }
+
+        if (! class_exists(WithoutDoctrineFilterAttributeListener::class)) {
+            self::markTestSkipped('This test requires symfony/doctrine-bridge 8.3 or higher');
+        }
+
+        $kernel = new EntityValueResolverFunctionalKernel();
+        $kernel->boot();
+
+        try {
+            $em = $kernel->getContainer()->get('doctrine.orm.default_entity_manager');
+
+            $em->getConnection()->executeStatement(
+                'CREATE TABLE posts (id INTEGER NOT NULL, title VARCHAR(255) NOT NULL, PRIMARY KEY(id))',
+            );
+
+            $post = new Post('Hidden post');
+            $em->persist($post);
+            $em->flush();
+            $em->clear();
+
+            self::assertSame(404, $kernel->handle(Request::create('/posts/' . $post->id, 'GET'))->getStatusCode());
+
+            $response = $kernel->handle(Request::create('/posts/' . $post->id . '/unfiltered', 'GET'));
+
+            self::assertSame(200, $response->getStatusCode());
+            self::assertSame(
+                ['id' => $post->id, 'title' => 'Hidden post'],
+                json_decode((string) $response->getContent(), true),
+            );
+            self::assertTrue($em->getFilters()->isEnabled('hidden_post'));
         } finally {
             $kernel->shutdown();
         }

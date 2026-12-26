@@ -41,6 +41,7 @@ use ReflectionUnionType;
 use Symfony\Bridge\Doctrine\ArgumentResolver\Console\EntityValueResolver as ConsoleEntityValueResolver;
 use Symfony\Bridge\Doctrine\ArgumentResolver\EntityValueResolver;
 use Symfony\Bridge\Doctrine\Attribute\MapEntity;
+use Symfony\Bridge\Doctrine\EventListener\WithoutDoctrineFilterAttributeListener;
 use Symfony\Bridge\Doctrine\Middleware\Debug\Query;
 use Symfony\Bridge\Doctrine\Middleware\IdleConnection\Driver;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
@@ -1490,6 +1491,37 @@ class DoctrineExtensionTest extends TestCase
     }
 
     #[IgnoreDeprecations]
+    public function testWithoutDoctrineFilterAttributeListener(): void
+    {
+        if (! interface_exists(EntityManagerInterface::class)) {
+            self::markTestSkipped('This test requires ORM');
+        }
+
+        $container = $this->getContainer();
+        $config    = BundleConfigurationBuilder::createBuilderWithBaseValues()->build();
+
+        $config['orm'] = [];
+
+        (new DoctrineExtension())->load([$config], $container);
+
+        $listenerId = 'doctrine.orm.without_doctrine_filter_attribute_listener';
+
+        // WithoutDoctrineFilterAttributeListener exists since symfony/doctrine-bridge 8.3
+        if (! class_exists(WithoutDoctrineFilterAttributeListener::class)) {
+            $this->assertFalse($container->hasDefinition($listenerId));
+
+            return;
+        }
+
+        $listener = $container->getDefinition($listenerId);
+
+        $this->assertEquals([new Reference('doctrine')], $listener->getArguments());
+        $this->assertSame([
+            'kernel.event_subscriber' => [[]],
+            'kernel.reset' => [['method' => 'reset']],
+        ], $listener->getTags());
+    }
+
     #[RequiresMethod(EntityValueResolver::class, '__construct')]
     #[TestWith([true])]
     #[TestWith([false])]
