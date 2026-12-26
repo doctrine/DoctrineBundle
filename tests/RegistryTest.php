@@ -9,6 +9,8 @@ use Doctrine\Bundle\DoctrineBundle\Registry;
 use Doctrine\Bundle\DoctrineBundle\Tests\DependencyInjection\Fixtures\TestEntityManagerDecorator;
 use Doctrine\Bundle\DoctrineBundle\Tests\DependencyInjection\Fixtures\TestKernel;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ConnectionException;
+use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ObjectManager;
@@ -282,6 +284,86 @@ class RegistryTest extends TestCase
 
         $registry = new Registry($container, [], ['default' => 'doctrine.orm.default_entity_manager'], 'default', 'default', ['doctrine.orm.default_entity_manager' => 'decorator.inner']);
         $registry->reset();
+    }
+
+    /** @param positive-int $nestingLevel */
+    #[DataProvider('nestingLevelProvider')]
+    #[IgnoreDeprecations]
+    public function testResetRollsBackOpenTransactions(int $nestingLevel): void
+    {
+        $connection = $this->createSqliteConnection();
+        $connection->executeStatement('CREATE TABLE note (title VARCHAR(50) NOT NULL)');
+
+        for ($i = 0; $i < $nestingLevel; $i++) {
+            $connection->beginTransaction();
+        }
+
+        $connection->insert('note', ['title' => 'failed request']);
+
+        $this->createRegistryWithConnection($connection)->reset();
+
+        $this->assertFalse($connection->isTransactionActive());
+
+        $connection->beginTransaction();
+        $connection->insert('note', ['title' => 'next request']);
+        $connection->commit();
+
+        $this->assertFalse($connection->isTransactionActive());
+        $this->assertSame(['next request'], $connection->fetchFirstColumn('SELECT title FROM note'));
+    }
+
+    /** @return array<string, array{positive-int}> */
+    public static function nestingLevelProvider(): array
+    {
+        return [
+            'one transaction' => [1],
+            'nested transactions' => [3],
+        ];
+    }
+
+    public function testResetKeepsConnectionsWithoutTransactionOpen(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('isTransactionActive')->willReturn(false);
+        $connection->expects($this->never())->method('rollBack');
+        $connection->expects($this->never())->method('close');
+
+        $this->createRegistryWithConnection($connection)->reset();
+    }
+
+    public function testResetDoesNotInitializeConnections(): void
+    {
+        $container = new Container();
+        $registry  = new Registry($container, ['default' => 'doctrine.dbal.default_connection'], [], 'default', 'default');
+
+        $registry->reset();
+
+        $this->assertFalse($container->initialized('doctrine.dbal.default_connection'));
+    }
+
+    public function testResetClosesTheConnectionWhenTheRollbackFails(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('isTransactionActive')->willReturn(true);
+        $connection->expects($this->once())
+            ->method('rollBack')
+            ->willThrowException(new ConnectionException('The server has gone away.'));
+        $connection->expects($this->once())->method('close');
+
+        $this->createRegistryWithConnection($connection)->reset();
+    }
+
+    private function createSqliteConnection(): Connection
+    {
+        return DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+    }
+
+    private function createRegistryWithConnection(Connection $connection): Registry
+    {
+        $container = new Container();
+        $container->set('doctrine.dbal.default_connection', $connection);
+
+        return new Registry($container, ['default' => 'doctrine.dbal.default_connection'], [], 'default', 'default');
     }
 
     private function createKernelWithDecoratedEntityManager(): TestKernel
