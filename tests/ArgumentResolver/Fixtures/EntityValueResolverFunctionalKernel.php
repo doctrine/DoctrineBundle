@@ -64,6 +64,7 @@ class EntityValueResolverFunctionalKernel extends Kernel
                 'controller_resolver' => ['auto_mapping' => false],
                 /** @phpstan-ignore function.alreadyNarrowedType,greaterOrEqual.alwaysTrue */
                 'enable_native_lazy_objects' => PHP_VERSION_ID >= 80400 && method_exists(Configuration::class, 'enableNativeLazyObjects'),
+                'filters' => ['hidden_post' => ['class' => HiddenPostFilter::class, 'enabled' => true]],
                 'mappings' => [
                     'PostFixtures' => [
                         'type' => 'attribute',
@@ -77,6 +78,11 @@ class EntityValueResolverFunctionalKernel extends Kernel
         $services = $container->services();
         $services->set('logger', NullLogger::class);
         $services->set(PostController::class)
+            ->autowire()
+            ->autoconfigure()
+            ->public()
+            ->tag('controller.service_arguments');
+        $services->set(UnfilteredPostController::class)
             ->autowire()
             ->autoconfigure()
             ->public()
@@ -100,6 +106,7 @@ class EntityValueResolverFunctionalKernel extends Kernel
     {
         $routes->add('post_tagged', '/posts/tagged')->controller(TaggedProviderPostController::class);
         $routes->add('post_show', '/posts/{post}')->controller(PostController::class);
+        $routes->add('post_show_unfiltered', '/posts/{post}/unfiltered')->controller(UnfilteredPostController::class);
         $routes->add('service_argument', '/service-argument')->controller(ServiceArgumentController::class);
     }
 

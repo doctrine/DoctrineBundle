@@ -33,6 +33,7 @@ use Doctrine\ORM\Tools\Console\Command\ValidateSchemaCommand;
 use Doctrine\ORM\Tools\ResolveTargetEntityListener;
 use Symfony\Bridge\Doctrine\ArgumentResolver\Console\EntityValueResolver as ConsoleEntityValueResolver;
 use Symfony\Bridge\Doctrine\ArgumentResolver\EntityValueResolver;
+use Symfony\Bridge\Doctrine\EventListener\WithoutDoctrineFilterAttributeListener;
 use Symfony\Bridge\Doctrine\Form\DoctrineOrmTypeGuesser;
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Bridge\Doctrine\IdGenerator\UlidGenerator;
@@ -188,6 +189,13 @@ return static function (ContainerConfigurator $container): void {
             ->args([
                 service('cache.doctrine.orm.entity_value_resolver.expression_language')->nullOnInvalid(),
             ])
+
+        ->set('doctrine.orm.without_doctrine_filter_attribute_listener', WithoutDoctrineFilterAttributeListener::class)
+            ->args([
+                service('doctrine'),
+            ])
+            ->tag('kernel.event_subscriber')
+            ->tag('kernel.reset', ['method' => 'reset'])
 
         ->set('doctrine.cache_clear_metadata_command', MetadataCommand::class)
             ->args([
