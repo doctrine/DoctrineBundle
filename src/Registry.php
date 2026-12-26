@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Doctrine\Bundle\DoctrineBundle;
 
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception as DBALException;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\ORMException;
 use Doctrine\Persistence\Proxy;
@@ -77,6 +79,8 @@ class Registry extends ManagerRegistry implements ResetInterface
 
     public function reset(): void
     {
+        $this->rollBackOpenTransactions();
+
         foreach ($this->getManagerNames() as $managerName => $serviceId) {
             $this->resetOrClearManager($managerName, $serviceId);
         }
@@ -87,6 +91,31 @@ class Registry extends ManagerRegistry implements ResetInterface
     {
         // Resetting a decorator would only rebuild it around the very same manager instance
         parent::resetService($this->decoratedManagers[$name] ?? $name);
+    }
+
+    /**
+     * A transaction that was left open would swallow everything that is written after the reset.
+     */
+    private function rollBackOpenTransactions(): void
+    {
+        foreach ($this->getConnectionNames() as $serviceId) {
+            if (! $this->container->initialized($serviceId)) {
+                continue;
+            }
+
+            $connection = $this->container->get($serviceId);
+
+            assert($connection instanceof Connection);
+
+            try {
+                while ($connection->isTransactionActive()) {
+                    $connection->rollBack();
+                }
+            } catch (DBALException) {
+                // The connection is not usable anymore, the next query opens a new one
+                $connection->close();
+            }
+        }
     }
 
     private function resetOrClearManager(string $managerName, string $serviceId): void
