@@ -985,11 +985,11 @@ can control. The following configuration options exist for a mapping:
     namespace aliases. This option will be removed in DoctrineBundle 4.0.
 
 ``is_bundle``
-    This option is a derived value from ``dir`` and by default is set to true if
-    dir is relative proved by a ``file_exists()`` check that returns false. It
-    is false if the existence check returns true. In this case an absolute path
-    was specified and the metadata files are most likely in a directory outside
-    of a bundle.
+    Whether the mapping name refers to an enabled bundle. When not set, it is
+    inferred from ``dir``: ``false`` if ``dir`` is an existing directory,
+    ``true`` otherwise. For a bundle, ``dir`` defaults to the bundle's default
+    mapping directory and an explicit ``dir`` is relative to the bundle
+    directory. Set ``is_bundle: false`` for a mapping outside a bundle.
 
 Filters Configuration
 ~~~~~~~~~~~~~~~~~~~~~
