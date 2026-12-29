@@ -60,6 +60,7 @@ use Symfony\Component\Config\Definition\ConfigurationInterface;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\Config\Resource\GlobResource;
 use Symfony\Component\DependencyInjection\Alias;
+use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
@@ -1049,9 +1050,13 @@ class DoctrineExtension extends Extension
 
         $config['entity_managers'] = $this->fixManagersAutoMappings($config['entity_managers'], $container->getParameter('kernel.bundles'));
 
+        $managerConfigurators = [];
+
         foreach ($config['entity_managers'] as $name => $entityManager) {
             $entityManager['name'] = $name;
             $this->loadOrmEntityManager($entityManager, $container);
+
+            $managerConfigurators[$name] = new Reference(sprintf('doctrine.orm.%s_manager_configurator', $name));
 
             if (interface_exists(PropertyInfoExtractorInterface::class)) {
                 $this->loadPropertyInfoExtractor($name, $container);
@@ -1063,6 +1068,11 @@ class DoctrineExtension extends Extension
 
             $this->loadValidatorLoader($name, $container);
         }
+
+        // Argument 5 ($decoratedManagers) is filled by DecoratedEntityManagersPass when needed
+        $container->getDefinition('doctrine')
+            ->setArgument(5, [])
+            ->setArgument(6, new ServiceLocatorArgument($managerConfigurators));
 
         if ($config['resolve_target_entities']) {
             $def = $container->findDefinition('doctrine.orm.listeners.resolve_target_entity');

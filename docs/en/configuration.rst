@@ -809,6 +809,11 @@ You can easily define `doctrine filters`_ in your configuration file:
 ``enabled``
     Enable/Disable the filter by default (Optional - Default disabled)
 
+    The configured state is also restored on each ``kernel.reset`` (for example
+    between requests in worker mode or between Messenger messages). Changes made
+    at runtime, such as enabling or disabling a filter or changing a parameter,
+    are lost at that point, and the filter objects are replaced by new ones.
+
 ``parameters:``
     Set default parameters (Optional)
 
