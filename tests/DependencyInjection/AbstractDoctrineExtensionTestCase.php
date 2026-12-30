@@ -78,6 +78,18 @@ abstract class AbstractDoctrineExtensionTestCase extends TestCase
         $this->assertEquals('mysql_db', $config['dbname']);
         $this->assertEquals('/path/to/mysqld.sock', $config['unix_socket']);
 
+        // doctrine.dbal.mysqli_connection
+        $config = $container->getDefinition('doctrine.dbal.mysqli_connection')->getArgument(0);
+        $this->assertSame('mysqli', $config['driver']);
+        $this->assertSame('mysqli_db', $config['dbname']);
+        $this->assertSame('mysqli_user', $config['user']);
+        $this->assertSame('mysqli_s3cr3t', $config['password']);
+        $this->assertSame('mysql-key.pem', $config['ssl_key']);
+        $this->assertSame('mysql-cert.pem', $config['ssl_cert']);
+        $this->assertSame('mysql-ca.pem', $config['ssl_ca']);
+        $this->assertSame('/path/to/mysql-ca', $config['ssl_capath']);
+        $this->assertSame('AES256-SHA', $config['ssl_cipher']);
+
         // doctrine.dbal.sqlite_connection
         $config = $container->getDefinition('doctrine.dbal.sqlite_connection')->getArgument(0);
         $this->assertSame('pdo_sqlite', $config['driver']);
