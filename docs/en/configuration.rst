@@ -93,6 +93,26 @@ Configuration Reference
                         # The name of a file containing the SSL certificate revocation list (CRL).
                         sslcrl:               ~
 
+                        # mysqli driver specific.
+                        # The path to the private key file for the client SSL certificate.
+                        ssl_key:              ~
+
+                        # mysqli driver specific.
+                        # The path to the client SSL certificate file.
+                        ssl_cert:             ~
+
+                        # mysqli driver specific.
+                        # The path to the SSL certificate authority (CA) file.
+                        ssl_ca:               ~
+
+                        # mysqli driver specific.
+                        # The path to a directory containing trusted SSL CA certificates in PEM format.
+                        ssl_capath:           ~
+
+                        # mysqli driver specific.
+                        # The list of allowed ciphers for SSL encryption.
+                        ssl_cipher:           ~
+
                         # Oracle specific (SERVER=POOLED). True to use a pooled server with the oci8/pdo_oracle driver
                         pooled:               ~
 
@@ -221,6 +241,26 @@ Configuration Reference
                                 # PostgreSQL specific (LIBPQ-CONNECT-SSLCRL).
                                 # The name of a file containing the SSL certificate revocation list (CRL).
                                 sslcrl:               ~
+
+                                # mysqli driver specific.
+                                # The path to the private key file for the client SSL certificate.
+                                ssl_key:              ~
+
+                                # mysqli driver specific.
+                                # The path to the client SSL certificate file.
+                                ssl_cert:             ~
+
+                                # mysqli driver specific.
+                                # The path to the SSL certificate authority (CA) file.
+                                ssl_ca:               ~
+
+                                # mysqli driver specific.
+                                # The path to a directory containing trusted SSL CA certificates in PEM format.
+                                ssl_capath:           ~
+
+                                # mysqli driver specific.
+                                # The list of allowed ciphers for SSL encryption.
+                                ssl_cipher:           ~
 
                                 # Oracle specific (SERVER=POOLED). True to use a pooled server with the oci8/pdo_oracle driver
                                 pooled:               ~
@@ -500,6 +540,26 @@ Configuration Reference
                             // The name of a file containing the SSL certificate revocation list (CRL).
                             'sslcrl' => null,
 
+                            // mysqli driver specific.
+                            // The path to the private key file for the client SSL certificate.
+                            'ssl_key' => null,
+
+                            // mysqli driver specific.
+                            // The path to the client SSL certificate file.
+                            'ssl_cert' => null,
+
+                            // mysqli driver specific.
+                            // The path to the SSL certificate authority (CA) file.
+                            'ssl_ca' => null,
+
+                            // mysqli driver specific.
+                            // The path to a directory containing trusted SSL CA certificates in PEM format.
+                            'ssl_capath' => null,
+
+                            // mysqli driver specific.
+                            // The list of allowed ciphers for SSL encryption.
+                            'ssl_cipher' => null,
+
                             // Oracle specific (SERVER=POOLED). True to use a pooled server with the oci8/pdo_oracle driver
                             'pooled' => null,
 
@@ -631,6 +691,26 @@ Configuration Reference
                                     // PostgreSQL specific (LIBPQ-CONNECT-SSLCRL).
                                     // The name of a file containing the SSL certificate revocation list (CRL).
                                     'sslcrl' => null,
+
+                                    // mysqli driver specific.
+                                    // The path to the private key file for the client SSL certificate.
+                                    'ssl_key' => null,
+
+                                    // mysqli driver specific.
+                                    // The path to the client SSL certificate file.
+                                    'ssl_cert' => null,
+
+                                    // mysqli driver specific.
+                                    // The path to the SSL certificate authority (CA) file.
+                                    'ssl_ca' => null,
+
+                                    // mysqli driver specific.
+                                    // The path to a directory containing trusted SSL CA certificates in PEM format.
+                                    'ssl_capath' => null,
+
+                                    // mysqli driver specific.
+                                    // The list of allowed ciphers for SSL encryption.
+                                    'ssl_cipher' => null,
 
                                     // Oracle specific (SERVER=POOLED). True to use a pooled server with the oci8/pdo_oracle driver
                                     'pooled' => null,
@@ -1088,6 +1168,11 @@ can configure. The following block shows all possible configuration keys:
                 sslcert:                  postgresql-cert.pem # PostgreSQL specific (LIBPQ-CONNECT-SSLCERT)
                 sslkey:                   postgresql-key.pem  # PostgreSQL specific (LIBPQ-CONNECT-SSLKEY)
                 sslcrl:                   postgresql.crl      # PostgreSQL specific (LIBPQ-CONNECT-SSLCRL)
+                ssl_key:                  mysql-key.pem       # mysqli driver specific
+                ssl_cert:                 mysql-cert.pem      # mysqli driver specific
+                ssl_ca:                   mysql-ca.pem        # mysqli driver specific
+                ssl_capath:               /path/to/mysql-ca   # mysqli driver specific
+                ssl_cipher:               AES256-SHA          # mysqli driver specific
                 wrapper_class:            MyDoctrineDbalConnectionWrapper
                 charset:                  ~                   # RDBMS-specific. Refer to the manual of your RDBMS for more information.
                 logging:                  "%kernel.debug%"
@@ -1144,6 +1229,11 @@ can configure. The following block shows all possible configuration keys:
                     'sslcert' => 'postgresql-cert.pem', // PostgreSQL specific (LIBPQ-CONNECT-SSLCERT)
                     'sslkey' => 'postgresql-key.pem', // PostgreSQL specific (LIBPQ-CONNECT-SSLKEY)
                     'sslcrl' => 'postgresql.crl', // PostgreSQL specific (LIBPQ-CONNECT-SSLCRL)
+                    'ssl_key' => 'mysql-key.pem', // mysqli driver specific
+                    'ssl_cert' => 'mysql-cert.pem', // mysqli driver specific
+                    'ssl_ca' => 'mysql-ca.pem', // mysqli driver specific
+                    'ssl_capath' => '/path/to/mysql-ca', // mysqli driver specific
+                    'ssl_cipher' => 'AES256-SHA', // mysqli driver specific
                     'wrapper_class' => 'MyDoctrineDbalConnectionWrapper',
                     'charset' => null, // RDBMS-specific. Refer to the manual of your RDBMS for more information.
                     'logging' => '%kernel.debug%',

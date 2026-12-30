@@ -15,6 +15,17 @@
                 password="mysql_s3cr3t"
                 unix-socket="/path/to/mysqld.sock" />
             <connection
+                name="mysqli"
+                driver="mysqli"
+                dbname="mysqli_db"
+                user="mysqli_user"
+                password="mysqli_s3cr3t"
+                ssl-key="mysql-key.pem"
+                ssl-cert="mysql-cert.pem"
+                ssl-ca="mysql-ca.pem"
+                ssl-capath="/path/to/mysql-ca"
+                ssl-cipher="AES256-SHA" />
+            <connection
                 name="sqlite"
                 driver="pdo_sqlite"
                 dbname="sqlite_db"
