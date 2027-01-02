@@ -78,6 +78,9 @@ return static function (ContainerConfigurator $container): void {
             ->tag('kernel.reset', ['method' => 'reset'])
 
         ->set('doctrine.twig.doctrine_extension', DoctrineExtension::class)
+            ->args([
+                service('doctrine'),
+            ])
             ->tag('twig.extension')
 
         ->set('doctrine.dbal.schema_asset_filter_manager', SchemaAssetsFilterManager::class)

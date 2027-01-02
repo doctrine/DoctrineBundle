@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace Doctrine\Bundle\DoctrineBundle\Twig;
 
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Platforms\AbstractPlatform;
+use Doctrine\Persistence\ConnectionRegistry;
 use Doctrine\SqlFormatter\HtmlHighlighter;
 use Doctrine\SqlFormatter\NullHighlighter;
 use Doctrine\SqlFormatter\SqlFormatter;
 use RuntimeException;
 use Stringable;
 use Symfony\Component\VarDumper\Cloner\Data;
+use Throwable;
 use Twig\Extension\AbstractExtension;
 use Twig\TwigFilter;
 
@@ -24,6 +29,7 @@ use function count;
 use function implode;
 use function is_array;
 use function is_bool;
+use function is_int;
 use function is_string;
 use function mb_check_encoding;
 use function preg_last_error;
@@ -40,6 +46,11 @@ use function substr;
 class DoctrineExtension extends AbstractExtension
 {
     private SqlFormatter $sqlFormatter;
+
+    public function __construct(
+        private readonly ConnectionRegistry|null $connectionRegistry = null,
+    ) {
+    }
 
     /**
      * Define our functions
@@ -61,7 +72,7 @@ class DoctrineExtension extends AbstractExtension
      *
      * @internal
      */
-    public static function escapeFunction(mixed $parameter): string|int|float
+    public static function escapeFunction(mixed $parameter, AbstractPlatform|null $platform = null): string|int|float
     {
         $result = $parameter;
 
@@ -71,12 +82,12 @@ class DoctrineExtension extends AbstractExtension
                 break;
 
             case is_string($result):
-                $result = "'" . addslashes($result) . "'";
+                $result = $platform?->quoteStringLiteral($result) ?? "'" . addslashes($result) . "'";
                 break;
 
             case is_array($result):
                 foreach ($result as &$value) {
-                    $value = static::escapeFunction($value);
+                    $value = static::escapeFunction($value, $platform);
                 }
 
                 $result = implode(', ', $result) ?: 'NULL';
@@ -91,7 +102,7 @@ class DoctrineExtension extends AbstractExtension
                 break;
 
             case is_bool($result):
-                $result = $result ? '1' : '0';
+                $result = $platform?->convertBooleans($result) ?? ($result ? '1' : '0');
                 break;
         }
 
@@ -102,12 +113,26 @@ class DoctrineExtension extends AbstractExtension
      * Return a query with the parameters replaced
      *
      * @param array<array-key, mixed>|Data $parameters
+     * @param array<array-key, mixed>      $types
      */
-    public function replaceQueryParameters(string $query, array|Data $parameters): string
-    {
+    public function replaceQueryParameters(
+        string $query,
+        array|Data $parameters,
+        array $types = [],
+        string|null $connectionName = null,
+    ): string {
         if ($parameters instanceof Data) {
             $parameters = $parameters->getValue(true);
             assert(is_array($parameters));
+        }
+
+        // The platform may bind the booleans as integers
+        foreach ($types as $key => $type) {
+            if ($type !== ParameterType::BOOLEAN || ! is_int($parameters[$key] ?? null)) {
+                continue;
+            }
+
+            $parameters[$key] = (bool) $parameters[$key];
         }
 
         $keys = array_keys($parameters);
@@ -116,11 +141,12 @@ class DoctrineExtension extends AbstractExtension
             $parameters = array_values($parameters);
         }
 
-        $i = 0;
+        $i        = 0;
+        $platform = $this->getDatabasePlatform($connectionName);
 
         $result = preg_replace_callback(
             '/(?<!\?)\?(?!\?)|(?<!:)(:[a-z0-9_]+)/i',
-            static function (array $matches) use ($parameters, &$i): string {
+            static function (array $matches) use ($parameters, $platform, &$i): string {
                 $key = substr($matches[0], 1);
 
                 if (! array_key_exists($i, $parameters) && ! array_key_exists($key, $parameters)) {
@@ -131,7 +157,7 @@ class DoctrineExtension extends AbstractExtension
 
                 $i++;
 
-                return (string) DoctrineExtension::escapeFunction($value);
+                return (string) DoctrineExtension::escapeFunction($value, $platform);
             },
             $query,
         );
@@ -158,6 +184,22 @@ class DoctrineExtension extends AbstractExtension
         $this->setUpSqlFormatter($highlight);
 
         return $this->sqlFormatter->format($sql);
+    }
+
+    private function getDatabasePlatform(string|null $connectionName): AbstractPlatform|null
+    {
+        if ($this->connectionRegistry === null || $connectionName === null) {
+            return null;
+        }
+
+        try {
+            $connection = $this->connectionRegistry->getConnection($connectionName);
+            assert($connection instanceof Connection);
+
+            return $connection->getDatabasePlatform();
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     private function setUpSqlFormatter(bool $highlight = true): void
