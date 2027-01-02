@@ -5,7 +5,15 @@ declare(strict_types=1);
 namespace Doctrine\Bundle\DoctrineBundle\Tests\Twig;
 
 use Doctrine\Bundle\DoctrineBundle\Twig\DoctrineExtension;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Platforms\AbstractPlatform;
+use Doctrine\DBAL\Platforms\MySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
+use Doctrine\Persistence\ConnectionRegistry;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 use function pack;
 
@@ -127,6 +135,78 @@ class DoctrineExtensionTest extends TestCase
 
         $result = $extension->replaceQueryParameters($query, $parameters);
         $this->assertEquals('column = 0x9D40B8C1417F42D099AF4782EC4B20B6', $result);
+    }
+
+    public function testReplaceQueryParametersWithNamedBooleans(): void
+    {
+        $connection = $this->createStub(Connection::class);
+        $connection->method('getDatabasePlatform')->willReturn(new PostgreSQLPlatform());
+
+        $connectionRegistry = $this->createStub(ConnectionRegistry::class);
+        $connectionRegistry->method('getConnection')->willReturn($connection);
+
+        $result = (new DoctrineExtension($connectionRegistry))->replaceQueryParameters(
+            'hidden = :hidden AND enabled = :enabled AND deleted = :deleted',
+            ['hidden' => 1, 'enabled' => 0, 'deleted' => null],
+            ['hidden' => ParameterType::BOOLEAN, 'enabled' => ParameterType::BOOLEAN, 'deleted' => ParameterType::BOOLEAN],
+            'app',
+        );
+
+        $this->assertSame('hidden = true AND enabled = false AND deleted = NULL', $result);
+    }
+
+    #[DataProvider('providePlatformLiterals')]
+    public function testReplaceQueryParametersWithTheLiteralsOfThePlatform(AbstractPlatform $platform, string $expected): void
+    {
+        $connection = $this->createStub(Connection::class);
+        $connection->method('getDatabasePlatform')->willReturn($platform);
+
+        $connectionRegistry = $this->createMock(ConnectionRegistry::class);
+        $connectionRegistry->expects($this->once())->method('getConnection')->with('app')->willReturn($connection);
+
+        $result = (new DoctrineExtension($connectionRegistry))->replaceQueryParameters(
+            'name = ? AND tags @> ? AND class = ? AND enabled = ? AND hidden = ? AND age = ?',
+            ["L'Haÿ-les-Roses", '"woman"', 'App\\City', true, 0, 1],
+            [
+                ParameterType::STRING,
+                ParameterType::STRING,
+                ParameterType::STRING,
+                ParameterType::BOOLEAN,
+                ParameterType::BOOLEAN,
+                ParameterType::INTEGER,
+            ],
+            'app',
+        );
+
+        $this->assertSame($expected, $result);
+    }
+
+    /** @return iterable<string, array{AbstractPlatform, string}> */
+    public static function providePlatformLiterals(): iterable
+    {
+        yield 'PostgreSQL' => [
+            new PostgreSQLPlatform(),
+            <<<'SQL'
+            name = 'L''Haÿ-les-Roses' AND tags @> '"woman"' AND class = 'App\City' AND enabled = true AND hidden = false AND age = 1
+            SQL,
+        ];
+
+        yield 'MySQL' => [
+            new MySQLPlatform(),
+            <<<'SQL'
+            name = 'L''Haÿ-les-Roses' AND tags @> '"woman"' AND class = 'App\\City' AND enabled = 1 AND hidden = 0 AND age = 1
+            SQL,
+        ];
+    }
+
+    public function testReplaceQueryParametersWhenThePlatformIsNotAvailable(): void
+    {
+        $connectionRegistry = $this->createStub(ConnectionRegistry::class);
+        $connectionRegistry->method('getConnection')->willThrowException(new RuntimeException('Connection refused'));
+
+        $result = (new DoctrineExtension($connectionRegistry))->replaceQueryParameters('a = ? AND b = ?', ['foo', true], [], 'app');
+
+        $this->assertSame("a = 'foo' AND b = 1", $result);
     }
 }
 
