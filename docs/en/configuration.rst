@@ -24,7 +24,8 @@ Configuration Reference
                 connections:
                     # A collection of different named connections (e.g. default, conn2, etc)
                     default:
-                        # A URL with connection information; any parameter parsed from it overrides the ones below
+                        # A URL with connection information, instead of the dbname, host, port, user,
+                        # password, path, memory and unix_socket options
                         url:                  ~
                         dbname:               ~
                         host:                 localhost
@@ -105,8 +106,6 @@ Configuration Reference
 
                         # The database driver
                         driver:               pdo_mysql
-                        # Service id of a custom DBAL platform
-                        platform_service:     ~
                         # Whether to enable auto-commit for the connection
                         auto_commit:          ~
 
@@ -240,10 +239,6 @@ Configuration Reference
                     # When true, the entity is fetched from the database instead of the cache, if any
                     evict_cache:          false
 
-                # Identity generation preference per platform when using the AUTO strategy
-                identity_generation_preferences:
-                    Doctrine\DBAL\Platforms\PostgreSQLPlatform: identity
-
                 entity_managers:
 
                     # A collection of different named entity managers (e.g. some_em, another_em)
@@ -268,15 +263,12 @@ Configuration Reference
 
                         # The entity listeners to register
                         entity_listeners:
-                            entities:
+                            # example
+                            Acme\HelloBundle\Entity\Author:
                                 # example
-                                Acme\HelloBundle\Entity\Author:
-                                    listeners:
-                                        # example
-                                        Acme\HelloBundle\EventListener\ExampleListener:
-                                            events:
-                                                type:                 preUpdate
-                                                method:               preUpdate
+                                Acme\HelloBundle\EventListener\ExampleListener:
+                                    # the methods to call for each event
+                                    preUpdate: [preUpdate]
 
                         # The name of a DBAL connection (the one marked as default is used if not set)
                         connection:           ~
@@ -287,6 +279,10 @@ Configuration Reference
                         # Default repository class
                         default_repository_class:     Doctrine\ORM\EntityRepository
 
+                        # Identity generation preference per platform when using the AUTO strategy
+                        identity_generation_preferences:
+                            Doctrine\DBAL\Platforms\PostgreSQLPlatform: identity
+
                         # Automatically map the entities of all bundles
                         auto_mapping:                 false
                         # Registers all classes tagged with "doctrine.orm.entity" by the container scan,
@@ -294,7 +290,7 @@ Configuration Reference
                         # "mappings" nor "auto_mapping" is configured and Symfony 8.2 and doctrine/orm 3.6
                         # are available.
                         auto_discover_entities:       ~
-                        # 0pt-in to the new mapping driver mode as of Doctrine ORM 2.14. See https://github.com/doctrine/orm/pull/6728.
+                        # Opt-in to the new mapping driver mode as of Doctrine ORM 2.14. See https://github.com/doctrine/orm/pull/6728.
                         validate_xml_mapping: false
 
                         # Service id of the naming strategy
@@ -431,7 +427,8 @@ Configuration Reference
                     'connections' => [
                         // A collection of different named connections (e.g. default, conn2, etc)
                         'default' => [
-                            // A URL with connection information; any parameter parsed from it overrides the ones below
+                            // A URL with connection information, instead of the dbname, host, port, user,
+                            // password, path, memory and unix_socket options
                             'url' => null,
                             'dbname' => null,
                             'host' => 'localhost',
@@ -512,8 +509,6 @@ Configuration Reference
 
                             // The database driver
                             'driver' => 'pdo_mysql',
-                            // Service id of a custom DBAL platform
-                            'platform_service' => null,
                             // Whether to enable auto-commit for the connection
                             'auto_commit' => null,
 
@@ -656,11 +651,6 @@ Configuration Reference
                         'evict_cache' => false,
                     ],
 
-                    // Identity generation preference per platform when using the AUTO strategy
-                    'identity_generation_preferences' => [
-                        'Doctrine\DBAL\Platforms\PostgreSQLPlatform' => 'identity',
-                    ],
-
                     'entity_managers' => [
 
                         // A collection of different named entity managers (e.g. some_em, another_em)
@@ -688,18 +678,12 @@ Configuration Reference
 
                             // The entity listeners to register
                             'entity_listeners' => [
-                                'entities' => [
+                                // example
+                                'Acme\HelloBundle\Entity\Author' => [
                                     // example
-                                    'Acme\HelloBundle\Entity\Author' => [
-                                        'listeners' => [
-                                            // example
-                                            'Acme\HelloBundle\EventListener\ExampleListener' => [
-                                                'events' => [
-                                                    'type' => 'preUpdate',
-                                                    'method' => 'preUpdate',
-                                                ],
-                                            ],
-                                        ],
+                                    'Acme\HelloBundle\EventListener\ExampleListener' => [
+                                        // the methods to call for each event
+                                        'preUpdate' => ['preUpdate'],
                                     ],
                                 ],
                             ],
@@ -713,9 +697,14 @@ Configuration Reference
                             // Default repository class
                             'default_repository_class' => 'Doctrine\ORM\EntityRepository',
 
+                            // Identity generation preference per platform when using the AUTO strategy
+                            'identity_generation_preferences' => [
+                                'Doctrine\DBAL\Platforms\PostgreSQLPlatform' => 'identity',
+                            ],
+
                             // Automatically map the entities of all bundles
                             'auto_mapping' => false,
-                            // 0pt-in to the new mapping driver mode as of Doctrine ORM 2.14. See https://github.com/doctrine/orm/pull/6728.
+                            // Opt-in to the new mapping driver mode as of Doctrine ORM 2.14. See https://github.com/doctrine/orm/pull/6728.
                             'validate_xml_mapping' => false,
 
                             // Service id of the naming strategy
@@ -1060,7 +1049,8 @@ can configure. The following block shows all possible configuration keys:
 
         doctrine:
             dbal:
-                url:                      mysql://user:secret@localhost:1234/otherdatabase
+                # Instead of the dbname, host, port, user, password, path, memory and unix_socket options:
+                # url:                    mysql://user:secret@localhost:1234/otherdatabase
                 dbname:                   database
                 host:                     localhost
                 port:                     1234
@@ -1091,7 +1081,6 @@ can configure. The following block shows all possible configuration keys:
                 wrapper_class:            MyDoctrineDbalConnectionWrapper
                 charset:                  ~                   # RDBMS-specific. Refer to the manual of your RDBMS for more information.
                 logging:                  "%kernel.debug%"
-                platform_service:         MyOwnDatabasePlatformService
                 auto_commit:              false
                 schema_filter:            /^sf2_/
                 idle_connection_ttl:      600                 # Time in seconds before an idle connection is closed, 0 to disable
@@ -1115,7 +1104,8 @@ can configure. The following block shows all possible configuration keys:
         return static function (ContainerConfigurator $containerConfigurator): void {
             $containerConfigurator->extension('doctrine', [
                 'dbal' => [
-                    'url' => 'mysql://user:secret@localhost:1234/otherdatabase',
+                    // Instead of the dbname, host, port, user, password, path, memory and unix_socket options:
+                    // 'url' => 'mysql://user:secret@localhost:1234/otherdatabase',
                     'dbname' => 'database',
                     'host' => 'localhost',
                     'port' => 1234,
@@ -1147,7 +1137,6 @@ can configure. The following block shows all possible configuration keys:
                     'wrapper_class' => 'MyDoctrineDbalConnectionWrapper',
                     'charset' => null, // RDBMS-specific. Refer to the manual of your RDBMS for more information.
                     'logging' => '%kernel.debug%',
-                    'platform_service' => 'MyOwnDatabasePlatformService',
                     'auto_commit' => false,
                     'schema_filter' => '/^sf2_/',
                     'idle_connection_ttl' => 600, // Time in seconds before an idle connection is closed, 0 to disable
